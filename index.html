@@ -2,14 +2,14 @@
 <html lang="vi" class="scroll-smooth">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <title>Quản Lý Lương của Hải</title>
   <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/lucide@latest"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  
+  <script src="https://unpkg.com/lucide@0.294.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
   <!-- Firebase SDKs -->
   <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-database-compat.js"></script>
@@ -35,6 +35,7 @@
       #printable-payslip, #printable-payslip * { visibility: visible; }
       #printable-payslip { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none !important; border: none !important; margin: 0; }
       .no-print { display: none !important; }
+      html, body { height: auto !important; overflow: hidden; }
     }
     input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { opacity: 1; }
     @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
@@ -46,17 +47,14 @@
   <!-- Top Navbar -->
   <header class="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800 no-print shadow-sm">
     <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-      
-      <!-- Brand & Employee Selector -->
+
       <div class="flex items-center justify-between w-full sm:w-auto gap-3">
         <div class="flex items-center gap-2.5">
           <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white font-extrabold text-base sm:text-lg shadow-md">HAI</div>
           <div>
             <h1 class="text-base sm:text-xl font-extrabold tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5">
-              Bảng Tính Lương <span class="text-[10px] sm:text-xs bg-emerald-500 text-white px-1.5 py-0.5 rounded-full relative -top-0.5">V6.0 Auto</span>
+              Bảng Tính Lương <span class="text-[10px] sm:text-xs bg-emerald-500 text-white px-1.5 py-0.5 rounded-full relative -top-0.5">V6.1</span>
             </h1>
-            
-            <!-- Employee Dropdown -->
             <div class="flex items-center gap-1 mt-0.5">
               <select id="empSelector" onchange="switchEmployee(this.value)" class="text-xs sm:text-sm font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 outline-none focus:ring-2 focus:ring-blue-500 max-w-[150px] sm:max-w-[200px] truncate">
                 <option value="DB0351">Đang tải NS...</option>
@@ -68,16 +66,14 @@
           </div>
         </div>
 
-        <!-- Cloud Status (Mobile) -->
         <div id="syncStatusWrapper" class="sm:hidden flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600">
-          <span id="syncStatusIcon_m"><i data-lucide="cloud-cog" class="w-3.5 h-3.5 text-slate-400"></i></span>
+          <span id="syncStatusIcon_m"><i data-lucide="cloud" class="w-3.5 h-3.5 text-slate-400"></i></span>
         </div>
       </div>
 
-      <!-- Actions Toolbar -->
       <div class="flex flex-wrap w-full sm:w-auto items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
         <div class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-          <span id="syncStatusIcon"><i data-lucide="cloud-cog" class="w-4 h-4 text-slate-400 animate-pulse"></i></span>
+          <span id="syncStatusIcon"><i data-lucide="cloud" class="w-4 h-4 text-slate-400 animate-pulse"></i></span>
           <span id="syncStatusText">Đang kết nối...</span>
         </div>
 
@@ -86,8 +82,8 @@
           <input type="month" id="monthPicker" class="bg-transparent text-sm font-semibold outline-none cursor-pointer w-[115px]" />
         </div>
 
-        <button onclick="exportCSV()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition shrink-0">
-          <i data-lucide="file-spreadsheet" class="w-4 h-4"></i><span class="hidden sm:inline">Xuất Excel</span>
+        <button onclick="exportCSV()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition shrink-0" title="Xuất file CSV (mở được bằng Excel)">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4"></i><span class="hidden sm:inline">Xuất CSV</span>
         </button>
 
         <button onclick="toggleDarkMode()" class="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition shrink-0">
@@ -96,7 +92,6 @@
       </div>
     </div>
 
-    <!-- Navigation Tabs -->
     <div class="max-w-7xl mx-auto px-3 sm:px-6 flex gap-1 overflow-x-auto no-scrollbar border-t border-slate-100 dark:border-slate-800/80 pt-1">
       <button onclick="switchTab('dashboard')" id="tab-btn-dashboard" class="tab-btn px-3 sm:px-4 py-2.5 text-[13px] sm:text-sm font-semibold border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 flex items-center gap-1.5 whitespace-nowrap shrink-0"><i data-lucide="calculator" class="w-4 h-4"></i> Bảng Lương</button>
       <button onclick="switchTab('calendar')" id="tab-btn-calendar" class="tab-btn px-3 sm:px-4 py-2.5 text-[13px] sm:text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 flex items-center gap-1.5 whitespace-nowrap shrink-0"><i data-lucide="calendar-check-2" class="w-4 h-4"></i> Chấm Công</button>
@@ -105,9 +100,8 @@
     </div>
   </header>
 
-  <!-- Main Content -->
   <main class="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-6">
-    <!-- KPI Summary Cards -->
+    <!-- KPI -->
     <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 no-print">
       <div class="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
         <div class="flex items-center justify-between text-[10px] sm:text-xs font-medium text-slate-500 dark:text-slate-400"><span>THỰC LĨNH (NET)</span><span class="p-1 sm:p-1.5 rounded-lg bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600"><i data-lucide="wallet" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i></span></div>
@@ -120,9 +114,9 @@
         <div id="kpi-gross-sub" class="text-[10px] sm:text-xs text-slate-400 mt-0.5 sm:mt-1 truncate">Lương giờ công: 0 ₫</div>
       </div>
       <div class="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
-        <div class="flex items-center justify-between text-[10px] sm:text-xs font-medium text-slate-500 dark:text-slate-400"><span>GIỜ TĂNG CA (OT)</span><span class="p-1 sm:p-1.5 rounded-lg bg-amber-100 dark:bg-amber-900/40 text-amber-600"><i data-lucide="clock" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i></span></div>
+        <div class="flex items-center justify-between text-[10px] sm:text-xs font-medium text-slate-500 dark:text-slate-400"><span>GIỜ OT + CN/LỄ</span><span class="p-1 sm:p-1.5 rounded-lg bg-amber-100 dark:bg-amber-900/40 text-amber-600"><i data-lucide="clock" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i></span></div>
         <div id="kpi-ot-hours" class="text-lg sm:text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-1 truncate">0.0 h</div>
-        <div id="kpi-ot-money" class="text-[10px] sm:text-xs text-slate-400 mt-0.5 sm:mt-1 truncate">OT/CN: 0 ₫</div>
+        <div id="kpi-ot-money" class="text-[10px] sm:text-xs text-slate-400 mt-0.5 sm:mt-1 truncate">OT/CN/Lễ: 0 ₫</div>
       </div>
       <div class="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
         <div class="flex items-center justify-between text-[10px] sm:text-xs font-medium text-slate-500 dark:text-slate-400"><span>PHỤ CẤP & THƯỞNG</span><span class="p-1 sm:p-1.5 rounded-lg bg-purple-100 dark:bg-purple-900/40 text-purple-600"><i data-lucide="award" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i></span></div>
@@ -131,10 +125,9 @@
       </div>
     </section>
 
-    <!-- TAB 1: DASHBOARD -->
+    <!-- TAB 1 -->
     <section id="tab-dashboard" class="space-y-4 sm:space-y-6">
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
-        <!-- Cột Trái -->
         <div class="lg:col-span-7 space-y-4 sm:space-y-6">
           <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
             <div class="flex items-center justify-between mb-4">
@@ -160,18 +153,17 @@
           </div>
 
           <details class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm group">
-            <summary class="p-4 sm:p-5 cursor-pointer list-none flex items-center justify-between font-bold text-sm text-slate-700 dark:text-slate-200"><span class="flex items-center gap-2"><i data-lucide="user-check" class="w-4 h-4 sm:w-5 sm:h-5 text-amber-500"></i> Giờ Thử Việc (85%)</span><span id="probationSubtotalBadge" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">0 ₫</span></summary>
+            <summary class="p-4 sm:p-5 cursor-pointer list-none flex items-center justify-between font-bold text-sm text-slate-700 dark:text-slate-200"><span class="flex items-center gap-2"><i data-lucide="user-check" class="w-4 h-4 sm:w-5 sm:h-5 text-amber-500"></i> Giờ Thử Việc (85%) <span class="text-[10px] font-normal text-slate-400">nhập tay</span></span><span id="probationSubtotalBadge" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">0 ₫</span></summary>
             <div class="px-4 sm:px-5 pb-4 sm:pb-5 pt-2 border-t border-slate-100 dark:border-slate-800 overflow-x-auto no-scrollbar"><table class="w-full text-xs sm:text-sm min-w-[500px]"><thead><tr class="text-[11px] sm:text-xs text-slate-400 border-b border-slate-100 dark:border-slate-800"><th class="text-left py-2">Khoản mục</th><th class="text-right py-2 w-20 sm:w-24">Đơn giá/h</th><th class="text-right py-2 w-24 sm:w-28">Số giờ</th><th class="text-right py-2 w-24 sm:w-32">Thành tiền</th></tr></thead><tbody id="probationHoursBody" class="divide-y divide-slate-100 dark:divide-slate-800/60"></tbody></table></div>
           </details>
         </div>
 
-        <!-- Cột Phải -->
         <div class="lg:col-span-5 space-y-4 sm:space-y-6">
           <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
             <div class="flex items-center justify-between mb-4"><h2 class="text-sm sm:text-base font-bold flex items-center gap-2 text-emerald-600 dark:text-emerald-400"><i data-lucide="gift" class="w-4 h-4 sm:w-5 sm:h-5"></i> Các Phụ Cấp & Thưởng</h2><span id="allowanceSubtotalBadge" class="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">0 ₫</span></div>
             <div id="allowancesBody" class="space-y-2"></div>
           </div>
-          
+
           <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
             <h2 class="text-sm sm:text-base font-bold flex items-center gap-2 text-rose-600 dark:text-rose-400 mb-4"><i data-lucide="shield-alert" class="w-4 h-4 sm:w-5 sm:h-5"></i> Khấu Trừ & Phép Tồn</h2>
             <div class="space-y-3 text-xs sm:text-sm">
@@ -196,13 +188,13 @@
       </div>
     </section>
 
-    <!-- TAB 2: CALENDAR -->
+    <!-- TAB 2 -->
     <section id="tab-calendar" class="hidden space-y-4 sm:space-y-6">
       <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5 sm:mb-6">
           <div>
             <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2"><i data-lucide="calendar-days" class="w-4 h-4 sm:w-5 sm:h-5 text-blue-600"></i> Bảng Chấm Công</h2>
-            <p class="text-[11px] sm:text-xs text-slate-500 mt-1">Lưu ngày trên lịch sẽ tự động cộng giờ sang Bảng Lương ngay lập tức.</p>
+            <p class="text-[11px] sm:text-xs text-slate-500 mt-1">Lưu ngày trên lịch sẽ tự động cộng giờ sang Bảng Lương (chỉ khi lịch có dữ liệu).</p>
           </div>
           <div class="flex flex-wrap gap-2">
             <button onclick="quickFillFullMonth('day')" class="flex-1 sm:flex-none justify-center px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200 flex items-center gap-1.5"><i data-lucide="sun" class="w-3.5 h-3.5 text-amber-500"></i> Tháng: Ca Ngày</button>
@@ -214,10 +206,9 @@
         <div id="calendarGrid" class="grid grid-cols-7 gap-1.5 sm:gap-2"></div>
       </div>
 
-      <!-- Mobile Optimized Bottom Sheet Modal -->
       <div id="dayEditorModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-sm sm:p-4">
-        <div class="absolute inset-0 sm:hidden" onclick="closeDayModal()"></div>
-        
+        <div class="absolute inset-0" onclick="closeDayModal()"></div>
+
         <div class="bottom-sheet w-full bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl max-h-[90dvh] sm:max-w-lg sm:w-full overflow-y-auto p-5 pb-8 sm:pb-6 shadow-2xl relative z-10 border border-slate-200 dark:border-slate-800">
           <div class="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-4 sm:hidden"></div>
 
@@ -225,7 +216,7 @@
             <div><h3 id="modalDayTitle" class="text-base sm:text-lg font-bold text-slate-900 dark:text-white">Chấm công Ngày</h3><p class="text-xs text-slate-500">Mẫu ca nhanh hoặc bóc tách chi tiết</p></div>
             <button onclick="closeDayModal()" class="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition"><i data-lucide="x" class="w-5 h-5 text-slate-500"></i></button>
           </div>
-          
+
           <div class="space-y-4">
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
               <button type="button" onclick="applyPreset('day')" class="px-2.5 py-2 rounded-xl text-xs border border-amber-300 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-left active:bg-amber-100">☀️ Ca Ngày<br/><span class="text-[10px] text-amber-600 font-normal">8h 100%</span></button>
@@ -237,7 +228,7 @@
               <button type="button" onclick="applyPreset('leave_paid')" class="px-2.5 py-2 rounded-xl text-xs border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 text-left active:bg-emerald-100">🌴 Phép<br/><span class="text-[10px] text-emerald-600 font-normal">8h phép</span></button>
               <button type="button" onclick="applyPreset('off')" class="px-2.5 py-2 rounded-xl text-xs border border-slate-200 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-left active:bg-slate-200">⛔ Nghỉ<br/><span class="text-[10px] text-slate-500 font-normal">0 giờ</span></button>
             </div>
-            
+
             <div class="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
               <div class="text-[11px] sm:text-xs font-bold text-slate-700 flex justify-between dark:text-slate-200 uppercase tracking-wide">Chi tiết giờ <span id="modalTotalHoursBadge" class="text-blue-600">Tổng: 0h</span></div>
               <div class="p-3 sm:p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 grid grid-cols-2 gap-3 text-xs sm:text-sm">
@@ -275,7 +266,7 @@
       </div>
     </section>
 
-    <!-- TAB 3: PAYSLIP -->
+    <!-- TAB 3 -->
     <section id="tab-payslip" class="hidden space-y-4">
       <div class="flex justify-between items-center bg-white dark:bg-slate-900 p-4 rounded-2xl no-print shadow-sm">
         <div><h2 class="text-sm sm:text-base font-bold">Mẫu Phiếu Lương</h2></div>
@@ -295,10 +286,10 @@
       </div>
     </section>
 
-    <!-- TAB 4: ANALYTICS -->
+    <!-- TAB 4 -->
     <section id="tab-analytics" class="hidden space-y-4 sm:space-y-6">
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-        <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl shadow-sm"><h3 class="text-sm sm:text-base font-bold mb-4">Cơ Cấu Thu Nhập</h3><div class="h-56 sm:h-64"><canvas id="incomePieChart"></canvas></div></div>
+        <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl shadow-sm"><h3 class="text-sm sm:text-base font-bold mb-4">Cơ Cấu Thu Nhập</h3><div class="h-56 sm:h-64 relative"><canvas id="incomePieChart"></canvas></div></div>
         <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl space-y-4 shadow-sm">
           <h3 class="text-sm sm:text-base font-bold">Mục Tiêu Thu Nhập</h3>
           <input type="number" id="targetNetInput" value="15000000" step="500000" oninput="updateGoalPlanner()" class="w-full h-12 px-4 text-lg font-extrabold text-indigo-600 rounded-xl border dark:bg-slate-800 outline-none focus:ring-2 focus:ring-indigo-500" />
@@ -310,7 +301,7 @@
 
   <script>
     // ----------------------------------------------------
-    // 1. FIREBASE CONFIGURATION
+    // 1. FIREBASE
     // ----------------------------------------------------
     const firebaseConfig = {
       apiKey: "AIzaSyCG3yTbJ9Yn2wE0dCFAl9RS0NfuarNkziU",
@@ -321,24 +312,26 @@
       messagingSenderId: "948662571594",
       appId: "1:948662571594:web:2e6f74cf3368f0dd718cb3"
     };
-    
+
     if (!firebase.apps.length) { firebase.initializeApp(firebaseConfig); }
     const database = firebase.database();
     let cloudSaveTimeout = null;
     let empListSaveTimeout = null;
     let isInitialLoad = true;
+    let dataReady = false;   // chỉ cho phép lưu khi đã tải xong dữ liệu của nhân viên hiện tại
+    let loadToken = 0;       // bỏ qua kết quả tải cũ khi đổi nhân viên nhanh
 
     // ----------------------------------------------------
-    // 2. DATA MODEL & MULTI-MONTH HELPERS
+    // 2. DATA MODEL
     // ----------------------------------------------------
     function getTodayMonthKey() {
       const now = new Date();
       return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     }
 
-    // Tự động tính giờ công chuẩn = (Tổng ngày trong tháng - Số ngày Chủ nhật) * 8
+    // Giờ chuẩn = (số ngày trong tháng - số Chủ nhật) * 8
     function getStandardHoursForMonth(monthStr) {
-      const [yr, mo] = monthStr.split('-').map(Number);
+      const [yr, mo] = (monthStr || '').split('-').map(Number);
       if (!yr || !mo) return 208;
       const daysInMonth = new Date(yr, mo, 0).getDate();
       let workDays = 0;
@@ -353,6 +346,7 @@
     let state = { currentMonth: getTodayMonthKey(), monthsData: {} };
     let pieChartInstance = null;
     let selectedCalendarDay = null;
+    let modalMarkedOff = false;
 
     const OFFICIAL_ITEMS = [
       { key: 'regDay', label: 'Giờ hành chính ngày 8h-17h và 20h-22h: 100%', mult: 1.0 },
@@ -376,8 +370,9 @@
       key: 'prob_' + i.key,
       mult: i.key === 'leave70' ? 0.2 : i.mult * 0.85
     }));
+    // Các khoản được tính là OT/CN/Lễ (dùng cho KPI và biểu đồ)
+    const OT_KEYS = ['otDay', 'otNight', 'sunDay', 'sunOtDay', 'sunNight', 'sunOtNight', 'holDay', 'holNight'];
 
-    // fixed: true -> tự động kế thừa sang các tháng sau; fixed: false -> tự reset về 0 mỗi tháng mới
     const ALLOWANCE_ITEMS = [
       { key: 'responsibility', label: 'Trách nhiệm', defaultVal: 0, fixed: true },
       { key: 'phone', label: 'Điện thoại', defaultVal: 400000, fixed: true },
@@ -393,11 +388,13 @@
       { key: 'seniority', label: 'Thâm niên', defaultVal: 0, fixed: true }
     ];
 
+    // Ưu tiên tháng gần nhất TRƯỚC tháng đích; nếu không có thì lấy tháng SỚM nhất sau đó
     function getLatestPreviousMonth(targetMonth) {
       const allKeys = Object.keys(state.monthsData || {}).sort();
       const prevKeys = allKeys.filter(k => k < targetMonth);
       if (prevKeys.length > 0) return state.monthsData[prevKeys[prevKeys.length - 1]];
-      if (allKeys.length > 0) return state.monthsData[allKeys[allKeys.length - 1]];
+      const nextKeys = allKeys.filter(k => k > targetMonth);
+      if (nextKeys.length > 0) return state.monthsData[nextKeys[0]];
       return null;
     }
 
@@ -430,43 +427,53 @@
       };
     }
 
-    // Đảm bảo dữ liệu đọc từ Firebase không bao giờ bị thiếu key/object rỗng
     function ensureMonthIntegrity(rec, monthStr) {
       rec.officialHours = rec.officialHours || {};
       rec.probationHours = rec.probationHours || {};
       rec.allowances = rec.allowances || {};
       rec.calendarDays = rec.calendarDays || {};
-      if (!rec.standardHours || rec.standardHours <= 0) {
-        rec.standardHours = getStandardHoursForMonth(monthStr);
-      }
+      if (rec.baseSalary === undefined) rec.baseSalary = 6000000;
+      if (!rec.standardHours || rec.standardHours <= 0) rec.standardHours = getStandardHoursForMonth(monthStr);
       OFFICIAL_ITEMS.forEach(i => { if (rec.officialHours[i.key] === undefined) rec.officialHours[i.key] = 0; });
       PROBATION_ITEMS.forEach(i => { if (rec.probationHours[i.key] === undefined) rec.probationHours[i.key] = 0; });
       ALLOWANCE_ITEMS.forEach(i => { if (rec.allowances[i.key] === undefined) rec.allowances[i.key] = 0; });
       return rec;
     }
 
-    function fmtNum(n) { return Math.round(n).toLocaleString('en-US'); }
-    function fmtVND(n) { return Math.round(n).toLocaleString('vi-VN') + ' ₫'; }
+    // Định dạng số thống nhất kiểu Việt Nam (dấu chấm)
+    function fmtNum(n) { return Math.round(n || 0).toLocaleString('vi-VN'); }
+    function fmtVND(n) { return fmtNum(n) + ' ₫'; }
+
     function showSync(status) {
-      const icons = { loading: '<i data-lucide="refresh-cw" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-500 animate-spin"></i>', success: '<i data-lucide="cloud-check" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-500"></i>', error: '<i data-lucide="cloud-off" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-500"></i>' };
-      const texts = { loading: 'Đang lưu...', success: 'Đã lưu mây', error: 'Lưu lỗi' };
+      const icons = {
+        loading: '<i data-lucide="refresh-cw" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-500 animate-spin"></i>',
+        success: '<i data-lucide="cloud" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-500"></i>',
+        error: '<i data-lucide="cloud-off" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-500"></i>'
+      };
+      const texts = { loading: 'Đang lưu...', success: 'Đã lưu mây', error: 'Lỗi kết nối/lưu' };
       document.getElementById('syncStatusIcon').innerHTML = icons[status];
       document.getElementById('syncStatusIcon_m').innerHTML = icons[status];
       document.getElementById('syncStatusText').textContent = texts[status];
       lucide.createIcons();
     }
 
+    function shortName(full) {
+      const parts = (full || '').trim().split(/\s+/);
+      return parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1]}` : (parts[0] || '');
+    }
+
     // ----------------------------------------------------
-    // 3. INITIALIZATION & MULTI-USER LOGIC
+    // 3. INIT & MULTI-USER
     // ----------------------------------------------------
     function initApp() {
+      lucide.createIcons();
       buildInputTables();
       const savedMonth = localStorage.getItem('DOBEST_CURRENT_MONTH') || getTodayMonthKey();
       state.currentMonth = savedMonth;
       document.getElementById('monthPicker').value = state.currentMonth;
-      
+
       document.getElementById('monthPicker').addEventListener('change', (e) => {
-        if (!e.target.value) return;
+        if (!e.target.value || !dataReady) { e.target.value = state.currentMonth; return; }
         flushCloudSave();
         state.currentMonth = e.target.value;
         localStorage.setItem('DOBEST_CURRENT_MONTH', state.currentMonth);
@@ -481,8 +488,10 @@
 
       showSync('loading');
       database.ref('employees').on('value', snap => {
+        // Đang có thay đổi tên chưa lưu thì bỏ qua snapshot để tránh bị ghi đè khi gõ
+        if (empListSaveTimeout) return;
         if (snap.exists()) {
-          employeesList = snap.val();
+          employeesList = snap.val() || {};
         } else {
           employeesList = { 'DB0351': 'Phạm Ngọc Hải 范玉海' };
           database.ref('employees').set(employeesList);
@@ -496,28 +505,38 @@
           isInitialLoad = false;
           loadEmployeeData(currentEmpId);
         }
-      });
+      }, () => showSync('error'));
     }
 
     function renderEmpDropdown() {
       const sel = document.getElementById('empSelector');
-      sel.innerHTML = Object.keys(employeesList).map(id => {
-        const parts = (employeesList[id] || '').trim().split(/\s+/);
-        const shortName = parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1]}` : parts[0];
-        return `<option value="${id}">${id} - ${shortName}</option>`;
-      }).join('');
+      sel.innerHTML = Object.keys(employeesList).map(id =>
+        `<option value="${id}">${id} - ${shortName(employeesList[id])}</option>`
+      ).join('');
       sel.value = currentEmpId;
+    }
+
+    // Chỉ đổi chữ của option đang chọn (không dựng lại select -> không mất focus)
+    function updateCurrentEmpOptionLabel() {
+      const sel = document.getElementById('empSelector');
+      const opt = Array.from(sel.options).find(o => o.value === currentEmpId);
+      if (opt) opt.textContent = `${currentEmpId} - ${shortName(employeesList[currentEmpId])}`;
     }
 
     function addNewEmployee() {
       const empId = prompt("Nhập Mã Nhân Viên mới (VD: LK0254):");
       if (!empId || empId.trim() === '') return;
+      // Firebase không cho phép . # $ / [ ] trong key
+      const safeId = empId.trim().toUpperCase().replace(/[.#$\/\[\]\s]/g, '');
+      if (!safeId) { alert('Mã nhân viên không hợp lệ.'); return; }
+      if (employeesList[safeId]) { alert('Mã nhân viên đã tồn tại.'); return; }
       const empName = prompt("Nhập Họ Tên Nhân Viên mới:");
       if (!empName || empName.trim() === '') return;
-      
-      const safeId = empId.trim().toUpperCase();
+
+      flushCloudSave();
       employeesList[safeId] = empName.trim();
       database.ref('employees').set(employeesList);
+      renderEmpDropdown();
       switchEmployee(safeId);
     }
 
@@ -531,14 +550,13 @@
 
     function loadEmployeeData(id) {
       showSync('loading');
+      dataReady = false; // khóa lưu cho tới khi tải xong
+      const myToken = ++loadToken;
       const activeMonth = document.getElementById('monthPicker').value || getTodayMonthKey();
       database.ref('users/' + id + '/salaryState').once('value').then((snapshot) => {
+        if (myToken !== loadToken) return; // kết quả cũ -> bỏ qua
         const cloudData = snapshot.val();
-        if (cloudData && cloudData.monthsData) {
-          state = { currentMonth: activeMonth, monthsData: cloudData.monthsData };
-        } else {
-          state = { currentMonth: activeMonth, monthsData: {} };
-        }
+        state = { currentMonth: activeMonth, monthsData: (cloudData && cloudData.monthsData) || {} };
         let isNewMonth = false;
         if (!state.monthsData[state.currentMonth]) {
           state.monthsData[state.currentMonth] = createSmartMonthRecord(state.currentMonth, employeesList[id], id);
@@ -546,17 +564,18 @@
         } else {
           ensureMonthIntegrity(state.monthsData[state.currentMonth], state.currentMonth);
         }
+        dataReady = true;
         showSync('success');
         loadMonthToUI();
         saveAndCalc(isNewMonth);
-      }).catch(() => showSync('error'));
+      }).catch(() => { if (myToken === loadToken) showSync('error'); });
     }
 
     function flushCloudSave() {
       if (cloudSaveTimeout) {
         clearTimeout(cloudSaveTimeout);
         cloudSaveTimeout = null;
-        database.ref('users/' + currentEmpId + '/salaryState').set(state);
+        if (dataReady) database.ref('users/' + currentEmpId + '/salaryState').set(state);
       }
       if (empListSaveTimeout) {
         clearTimeout(empListSaveTimeout);
@@ -566,23 +585,26 @@
     }
 
     function syncToCloud() {
+      if (!dataReady) return;
       clearTimeout(cloudSaveTimeout);
       showSync('loading');
+      const empAtSchedule = currentEmpId;
       cloudSaveTimeout = setTimeout(() => {
         cloudSaveTimeout = null;
+        if (!dataReady || empAtSchedule !== currentEmpId) return;
         database.ref('users/' + currentEmpId + '/salaryState').set(state)
           .then(() => showSync('success')).catch(() => showSync('error'));
       }, 800);
     }
 
     function autoResetStandardHours() {
-      const autoHrs = getStandardHoursForMonth(state.currentMonth);
-      document.getElementById('standardHours').value = autoHrs;
+      if (!dataReady) return;
+      document.getElementById('standardHours').value = getStandardHoursForMonth(state.currentMonth);
       saveAndCalc(true);
     }
 
     // ----------------------------------------------------
-    // 4. CORE APP LOGIC
+    // 4. CORE
     // ----------------------------------------------------
     function buildInputTables() {
       const offBody = document.getElementById('officialHoursBody');
@@ -595,6 +617,7 @@
 
     function loadMonthToUI() {
       const rec = ensureMonthIntegrity(state.monthsData[state.currentMonth], state.currentMonth);
+      document.getElementById('monthPicker').value = state.currentMonth;
       document.getElementById('autoStdHint').textContent = getStandardHoursForMonth(state.currentMonth);
       document.getElementById('empName').value = rec.empName || '';
       document.getElementById('empId').value = rec.empId || currentEmpId;
@@ -612,22 +635,30 @@
     }
 
     function onHourInput(group, key, val) {
-      if (group === 'official') state.monthsData[state.currentMonth].officialHours[key] = parseFloat(val) || 0;
-      else state.monthsData[state.currentMonth].probationHours[key] = parseFloat(val) || 0;
+      if (!dataReady) return;
+      const rec = state.monthsData[state.currentMonth];
+      const v = Math.max(0, parseFloat(val) || 0);
+      if (group === 'official') rec.officialHours[key] = v;
+      else rec.probationHours[key] = v;
       saveAndCalc(true);
     }
-    function onAllowanceInput(key, val) { state.monthsData[state.currentMonth].allowances[key] = parseFloat(val) || 0; saveAndCalc(true); }
+    function onAllowanceInput(key, val) {
+      if (!dataReady) return;
+      state.monthsData[state.currentMonth].allowances[key] = parseFloat(val) || 0;
+      saveAndCalc(true);
+    }
 
     function calculateMonth(rec) {
       const stdHrs = rec.standardHours > 0 ? rec.standardHours : getStandardHoursForMonth(state.currentMonth);
       const exactHourly = (rec.baseSalary || 0) / stdHrs;
 
-      let officialExactSum = 0;
+      let officialExactSum = 0, otHours = 0, otMoneyExact = 0;
       const officialBreakdown = OFFICIAL_ITEMS.map(item => {
         const hrs = rec.officialHours[item.key] || 0;
         const unitPrice = exactHourly * item.mult;
         const lineExact = hrs * unitPrice;
         officialExactSum += lineExact;
+        if (OT_KEYS.includes(item.key)) { otHours += hrs; otMoneyExact += lineExact; }
         return { ...item, hrs, unitRounded: Math.round(unitPrice), lineRounded: Math.round(lineExact) };
       });
 
@@ -637,6 +668,8 @@
         const unitPrice = exactHourly * item.mult;
         const lineExact = hrs * unitPrice;
         probationExactSum += lineExact;
+        const baseKey = item.key.replace('prob_', '');
+        if (OT_KEYS.includes(baseKey)) { otHours += hrs; otMoneyExact += lineExact; }
         return { ...item, hrs, unitRounded: Math.round(unitPrice), lineRounded: Math.round(lineExact) };
       });
 
@@ -649,12 +682,6 @@
       const totalDeductions = bhxhRounded + (rec.taxAmount || 0) + (rec.penaltyAmount || 0);
       const netRounded = grossRounded - totalDeductions;
 
-      const otKeys = ['otDay', 'otNight', 'sunDay', 'sunOtDay', 'sunNight', 'sunOtNight', 'holDay', 'holNight'];
-      let otHours = 0, otMoneyExact = 0;
-      officialBreakdown.forEach(b => {
-        if (otKeys.includes(b.key)) { otHours += b.hrs; otMoneyExact += b.hrs * exactHourly * b.mult; }
-      });
-
       return {
         exactHourly, officialBreakdown, probationBreakdown,
         officialRounded: Math.round(officialExactSum), probationRounded: Math.round(probationExactSum),
@@ -664,12 +691,15 @@
     }
 
     function saveAndCalc(triggerCloud = true) {
+      if (!dataReady) return;
       const rec = state.monthsData[state.currentMonth];
+      if (!rec) return;
+
       const newName = document.getElementById('empName').value;
       if (newName !== rec.empName) {
         rec.empName = newName;
         employeesList[currentEmpId] = newName;
-        renderEmpDropdown();
+        updateCurrentEmpOptionLabel();
         if (triggerCloud) {
           clearTimeout(empListSaveTimeout);
           empListSaveTimeout = setTimeout(() => {
@@ -678,7 +708,7 @@
           }, 800);
         }
       }
-      rec.baseSalary = parseFloat(document.getElementById('baseSalary').value) || 0;
+      rec.baseSalary = Math.max(0, parseFloat(document.getElementById('baseSalary').value) || 0);
       rec.standardHours = parseFloat(document.getElementById('standardHours').value) || getStandardHoursForMonth(state.currentMonth);
       rec.bhxhRate = parseFloat(document.getElementById('bhxhRate').value) || 0;
       rec.taxAmount = parseFloat(document.getElementById('taxAmount').value) || 0;
@@ -712,7 +742,7 @@
       document.getElementById('kpi-gross').textContent = fmtVND(res.grossRounded);
       document.getElementById('kpi-gross-sub').textContent = `Lương giờ công: ${fmtVND(res.workingSalaryRounded)}`;
       document.getElementById('kpi-ot-hours').textContent = `${res.otHours.toFixed(1)} h`;
-      document.getElementById('kpi-ot-money').textContent = `OT/CN: ${fmtVND(res.otMoneyRounded)}`;
+      document.getElementById('kpi-ot-money').textContent = `OT/CN/Lễ: ${fmtVND(res.otMoneyRounded)}`;
       document.getElementById('kpi-allowance').textContent = fmtVND(res.allowanceSum);
       document.getElementById('kpi-leave-remain').textContent = `Phép tồn: ${rec.remainingLeave.toFixed(2)} ngày`;
 
@@ -729,26 +759,32 @@
       const lastDay = new Date(parseInt(yr), parseInt(mo), 0).getDate();
       document.getElementById('ps-monthTitle').innerHTML = `PHIẾU LƯƠNG THÁNG ${parseInt(mo)}<br/><span class="text-xs font-semibold">(01/${mo}/${yr} - ${lastDay}/${mo}/${yr})</span>`;
 
+      const td = 'border border-black px-2 py-0.5';
       let html = `<tr class="bg-slate-100 font-bold"><td class="border border-black px-2 py-1">Thử việc</td><td class="border border-black px-2 py-1 text-center">Giờ công</td><td class="border border-black px-2 py-1 text-center">Số tiền</td><td class="border border-black px-2 py-1 text-center">Thành Tiền</td></tr>`;
-      res.probationBreakdown.forEach(item => { html += `<tr><td class="border border-black px-2 py-0.5">${item.label}</td><td class="border border-black px-2 py-0.5 text-right">${item.hrs > 0 ? item.hrs.toFixed(2) : '-'}</td><td class="border border-black px-2 py-0.5 text-right">${fmtNum(item.unitRounded)}</td><td class="border border-black px-2 py-0.5 text-right">${item.hrs > 0 ? fmtNum(item.lineRounded) : '-'}</td></tr>`; });
+      res.probationBreakdown.forEach(item => { html += `<tr><td class="${td}">${item.label}</td><td class="${td} text-right">${item.hrs > 0 ? item.hrs.toFixed(2) : '-'}</td><td class="${td} text-right">${fmtNum(item.unitRounded)}</td><td class="${td} text-right">${item.hrs > 0 ? fmtNum(item.lineRounded) : '-'}</td></tr>`; });
       html += `<tr class="bg-slate-100 font-bold"><td class="border border-black px-2 py-1">Chính thức</td><td class="border border-black px-2 py-1 text-center">Giờ công</td><td class="border border-black px-2 py-1 text-center">Số tiền</td><td class="border border-black px-2 py-1 text-center">Thành Tiền</td></tr>`;
-      res.officialBreakdown.forEach(item => { html += `<tr><td class="border border-black px-2 py-0.5">${item.label}</td><td class="border border-black px-2 py-0.5 text-right">${item.hrs > 0 ? item.hrs.toFixed(2) : (item.key === 'personalPaidLeave' ? '0' : '-')}</td><td class="border border-black px-2 py-0.5 text-right">${fmtNum(item.unitRounded)}</td><td class="border border-black px-2 py-0.5 text-right font-medium">${item.hrs > 0 ? fmtNum(item.lineRounded) : '-'}</td></tr>`; });
+      res.officialBreakdown.forEach(item => { html += `<tr><td class="${td}">${item.label}</td><td class="${td} text-right">${item.hrs > 0 ? item.hrs.toFixed(2) : (item.key === 'personalPaidLeave' ? '0' : '-')}</td><td class="${td} text-right">${fmtNum(item.unitRounded)}</td><td class="${td} text-right font-medium">${item.hrs > 0 ? fmtNum(item.lineRounded) : '-'}</td></tr>`; });
       html += `<tr class="bg-slate-100 font-bold"><td class="border border-black px-2 py-1">Các khoản phụ cấp</td><td class="border border-black px-2 py-1"></td><td class="border border-black px-2 py-1"></td><td class="border border-black px-2 py-1 text-center">Thành Tiền</td></tr>`;
-      ALLOWANCE_ITEMS.forEach(a => { const val = rec.allowances[a.key] || 0; html += `<tr><td class="border border-black px-2 py-0.5 ${a.highlight ? 'bg-orange-200/80 font-semibold' : ''}">${a.label}</td><td class="border border-black px-2 py-0.5"></td><td class="border border-black px-2 py-0.5"></td><td class="border border-black px-2 py-0.5 text-right">${val > 0 ? fmtNum(val) : '-'}</td></tr>`; });
+      ALLOWANCE_ITEMS.forEach(a => { const val = rec.allowances[a.key] || 0; html += `<tr><td class="${td} ${a.highlight ? 'bg-orange-200/80 font-semibold' : ''}">${a.label}</td><td class="${td}"></td><td class="${td}"></td><td class="${td} text-right">${val > 0 ? fmtNum(val) : '-'}</td></tr>`; });
       html += `<tr class="font-bold text-sm bg-slate-50"><td class="border border-black px-2 py-1 text-center">TỔNG LƯƠNG</td><td class="border border-black px-2 py-1"></td><td class="border border-black px-2 py-1"></td><td class="border border-black px-2 py-1 text-right">${fmtNum(res.grossRounded)}</td></tr>
         <tr class="font-bold bg-slate-100"><td class="border border-black px-2 py-1 text-center">Các khoản giảm trừ</td><td class="border border-black px-2 py-1"></td><td class="border border-black px-2 py-1"></td><td class="border border-black px-2 py-1"></td></tr>
-        <tr><td class="border border-black px-2 py-0.5">Bảo hiểm xã hội ${rec.bhxhRate}%</td><td class="border border-black px-2 py-0.5"></td><td class="border border-black px-2 py-0.5"></td><td class="border border-black px-2 py-0.5 text-right">${res.bhxhRounded > 0 ? fmtNum(res.bhxhRounded) : '-'}</td></tr>
-        <tr><td class="border border-black px-2 py-0.5">Thuế TNCN</td><td class="border border-black px-2 py-0.5"></td><td class="border border-black px-2 py-0.5"></td><td class="border border-black px-2 py-0.5 text-right">${rec.taxAmount > 0 ? fmtNum(rec.taxAmount) : '-'}</td></tr>
-        <tr><td class="border border-black px-2 py-0.5">Phạt</td><td class="border border-black px-2 py-0.5"></td><td class="border border-black px-2 py-0.5"></td><td class="border border-black px-2 py-0.5 text-right">${rec.penaltyAmount > 0 ? fmtNum(rec.penaltyAmount) : '-'}</td></tr>
+        <tr><td class="${td}">Bảo hiểm xã hội ${rec.bhxhRate}%</td><td class="${td}"></td><td class="${td}"></td><td class="${td} text-right">${res.bhxhRounded > 0 ? fmtNum(res.bhxhRounded) : '-'}</td></tr>
+        <tr><td class="${td}">Thuế TNCN</td><td class="${td}"></td><td class="${td}"></td><td class="${td} text-right">${rec.taxAmount > 0 ? fmtNum(rec.taxAmount) : '-'}</td></tr>
+        <tr><td class="${td}">Phạt</td><td class="${td}"></td><td class="${td}"></td><td class="${td} text-right">${rec.penaltyAmount > 0 ? fmtNum(rec.penaltyAmount) : '-'}</td></tr>
         <tr class="font-bold text-sm bg-emerald-50"><td class="border border-black px-2 py-1 text-center">THỰC LĨNH</td><td class="border border-black px-2 py-1"></td><td class="border border-black px-2 py-1"></td><td class="border border-black px-2 py-1 text-right">${fmtNum(res.netRounded)}</td></tr>
-        <tr><td class="border border-black px-2 py-0.5 text-center font-semibold">Phép tồn</td><td class="border border-black px-2 py-0.5"></td><td class="border border-black px-2 py-0.5"></td><td class="border border-black px-2 py-0.5 text-right font-semibold">${rec.remainingLeave.toFixed(2)}</td></tr>
+        <tr><td class="${td} text-center font-semibold">Phép tồn</td><td class="${td}"></td><td class="${td}"></td><td class="${td} text-right font-semibold">${rec.remainingLeave.toFixed(2)}</td></tr>
         <tr><td colspan="4" class="border border-black py-1 text-center italic font-bold">Xin vui lòng bảo mật!</td></tr>`;
       document.getElementById('ps-tableBody').innerHTML = html;
     }
 
     // ----------------------------------------------------
-    // 5. CALENDAR LOGIC (Auto-Sync & Full Coverage)
+    // 5. CALENDAR
     // ----------------------------------------------------
+    function getDayData(rec, d) {
+      const cd = rec.calendarDays || {};
+      return cd[d] || cd[String(d)] || null; // an toàn với null/mảng từ Firebase
+    }
+
     function renderCalendar() {
       const grid = document.getElementById('calendarGrid');
       const [yr, mo] = state.currentMonth.split('-').map(Number);
@@ -762,7 +798,7 @@
 
       for (let d = 1; d <= daysInMonth; d++) {
         const dow = new Date(yr, mo - 1, d).getDay();
-        const dData = rec.calendarDays[d];
+        const dData = getDayData(rec, d);
         let badge = '', borderClass = 'border-slate-200 dark:border-slate-800';
 
         if (dData && hasWorkHours(dData)) {
@@ -781,6 +817,9 @@
           let otTotal = (dData.otDay || 0) + (dData.otNight || 0) + (dData.sunOtDay || 0) + (dData.sunOtNight || 0);
           let otBadge = otTotal > 0 ? `<div class="text-[9px] sm:text-[10px] font-bold text-amber-600 truncate">+${otTotal}h OT</div>` : '';
           badge = `<div class="mt-0.5 sm:mt-1 text-[9px] sm:text-[10px] leading-[1.1] sm:leading-tight text-slate-700 dark:text-slate-300 truncate">${summaryArr.join(' + ') || 'Có'}${otBadge}</div>`;
+        } else if (dData && dData.off) {
+          borderClass = 'border-slate-400 bg-slate-100 dark:bg-slate-800/60';
+          badge = `<span class="text-[9px] sm:text-[10px] font-semibold text-slate-500">⛔ Nghỉ</span>`;
         }
         html += `<button onclick="openDayModal(${d})" class="p-1.5 sm:p-2 min-h-[60px] sm:min-h-[76px] rounded-xl border ${borderClass} hover:border-blue-500 transition flex flex-col justify-between text-left bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
             <div class="flex justify-between items-center w-full"><span class="text-xs font-bold ${dow === 0 ? 'text-rose-500' : ''}">${d}</span>${dData?.note ? '<span class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-emerald-500 flex-shrink-0"></span>' : ''}</div>
@@ -791,14 +830,17 @@
     }
 
     function hasWorkHours(d) {
-      return CALENDAR_HOUR_KEYS.some(k => (d[k] || 0) > 0);
+      return !!d && CALENDAR_HOUR_KEYS.some(k => (d[k] || 0) > 0);
     }
 
     function openDayModal(day) {
+      if (!dataReady) return;
       selectedCalendarDay = day;
+      modalMarkedOff = false;
       const [yr, mo] = state.currentMonth.split('-').map(Number);
       const dow = new Date(yr, mo - 1, day).getDay();
-      const existing = state.monthsData[state.currentMonth].calendarDays[day] || {};
+      const existing = getDayData(state.monthsData[state.currentMonth], day) || {};
+      modalMarkedOff = !!existing.off;
       document.getElementById('modalDayTitle').textContent = `Chấm công Ngày ${day}/${mo}/${yr} (${dow === 0 ? 'Chủ Nhật' : 'Thứ ' + (dow + 1)})`;
 
       CALENDAR_HOUR_KEYS.forEach(k => {
@@ -807,7 +849,6 @@
       });
       document.getElementById('m_note').value = existing.note || '';
 
-      // Tự mở mục mở rộng nếu là Chủ nhật hoặc ngày đó đang có giờ CN/Lễ/Phép
       const extKeys = ['sunDay','sunNight','sunOtDay','sunOtNight','holDay','holNight','paidHoliday','paidLeave','personalPaidLeave','leave70'];
       const hasExt = extKeys.some(k => (existing[k] || 0) > 0);
       document.getElementById('extendedHoursDetails').open = (dow === 0 || hasExt);
@@ -821,25 +862,29 @@
         const el = document.getElementById('m_' + k);
         if (el) el.value = 0;
       });
+      modalMarkedOff = (presetType === 'off');
+      const ext = document.getElementById('extendedHoursDetails');
       if (presetType === 'day') document.getElementById('m_regDay').value = 8;
       else if (presetType === 'night') { document.getElementById('m_regDay').value = 2; document.getElementById('m_regNight').value = 6; }
-      else if (presetType === 'sunday_day') { document.getElementById('m_sunDay').value = 8; document.getElementById('extendedHoursDetails').open = true; }
-      else if (presetType === 'sunday_night') { document.getElementById('m_sunNight').value = 8; document.getElementById('extendedHoursDetails').open = true; }
-      else if (presetType === 'holiday_paid') { document.getElementById('m_paidHoliday').value = 8; document.getElementById('extendedHoursDetails').open = true; }
-      else if (presetType === 'holiday_work') { document.getElementById('m_holDay').value = 8; document.getElementById('extendedHoursDetails').open = true; }
-      else if (presetType === 'leave_paid') { document.getElementById('m_paidLeave').value = 8; document.getElementById('extendedHoursDetails').open = true; }
+      else if (presetType === 'sunday_day') { document.getElementById('m_sunDay').value = 8; ext.open = true; }
+      else if (presetType === 'sunday_night') { document.getElementById('m_sunNight').value = 8; ext.open = true; }
+      else if (presetType === 'holiday_paid') { document.getElementById('m_paidHoliday').value = 8; ext.open = true; }
+      else if (presetType === 'holiday_work') { document.getElementById('m_holDay').value = 8; ext.open = true; }
+      else if (presetType === 'leave_paid') { document.getElementById('m_paidLeave').value = 8; ext.open = true; }
       updateModalTotal();
     }
 
     function updateModalTotal() {
       let sum = 0;
       CALENDAR_HOUR_KEYS.forEach(k => sum += (parseFloat(document.getElementById(`m_${k}`)?.value) || 0));
+      if (sum > 0) modalMarkedOff = false;
       document.getElementById('modalTotalHoursBadge').textContent = `Tổng: ${sum.toFixed(1)}h`;
     }
 
     function clearCurrentDay() {
-      if (!selectedCalendarDay) return;
-      delete state.monthsData[state.currentMonth].calendarDays[selectedCalendarDay];
+      if (!selectedCalendarDay || !dataReady) return;
+      const rec = state.monthsData[state.currentMonth];
+      delete rec.calendarDays[selectedCalendarDay];
       closeDayModal();
       syncCalendarToSalary(false);
     }
@@ -848,49 +893,60 @@
       document.getElementById('dayEditorModal').classList.add('hidden');
       selectedCalendarDay = null;
     }
-    
+
     function saveDayAttendance() {
-      if (!selectedCalendarDay) return;
+      if (!selectedCalendarDay || !dataReady) return;
       const dayRecord = { note: document.getElementById('m_note').value.trim() };
       CALENDAR_HOUR_KEYS.forEach(k => {
-        dayRecord[k] = parseFloat(document.getElementById('m_' + k)?.value) || 0;
+        dayRecord[k] = Math.max(0, parseFloat(document.getElementById('m_' + k)?.value) || 0);
       });
-      state.monthsData[state.currentMonth].calendarDays[selectedCalendarDay] = dayRecord;
+      if (!hasWorkHours(dayRecord) && modalMarkedOff) dayRecord.off = true;
+      const rec = state.monthsData[state.currentMonth];
+      if (Array.isArray(rec.calendarDays)) rec.calendarDays = Object.assign({}, rec.calendarDays);
+      rec.calendarDays[selectedCalendarDay] = dayRecord;
       closeDayModal();
       syncCalendarToSalary(false);
     }
 
     function quickFillFullMonth(mode) {
+      if (!dataReady) return;
+      const rec = state.monthsData[state.currentMonth];
+      const hasData = Object.values(rec.calendarDays || {}).filter(Boolean).length > 0;
+      if (hasData && !confirm('Lịch tháng này đã có dữ liệu. Điền nhanh sẽ GHI ĐÈ các ngày (trừ Chủ nhật). Tiếp tục?')) return;
+
       const [yr, mo] = state.currentMonth.split('-').map(Number);
       const daysInMonth = new Date(yr, mo, 0).getDate();
-      const rec = state.monthsData[state.currentMonth];
+      if (Array.isArray(rec.calendarDays)) rec.calendarDays = Object.assign({}, rec.calendarDays);
       rec.calendarDays = rec.calendarDays || {};
 
       for (let d = 1; d <= daysInMonth; d++) {
         const dow = new Date(yr, mo - 1, d).getDay();
         if (dow !== 0) {
-          const emptyDay = { note: '' };
-          CALENDAR_HOUR_KEYS.forEach(k => emptyDay[k] = 0);
-          if (mode === 'day') emptyDay.regDay = 8;
-          else if (mode === 'night') { emptyDay.regDay = 2; emptyDay.regNight = 6; }
-          rec.calendarDays[d] = emptyDay;
+          const day = { note: '' };
+          CALENDAR_HOUR_KEYS.forEach(k => day[k] = 0);
+          if (mode === 'day') day.regDay = 8;
+          else if (mode === 'night') { day.regDay = 2; day.regNight = 6; }
+          rec.calendarDays[d] = day;
         }
       }
       syncCalendarToSalary(false);
     }
 
+    // Đồng bộ lịch -> giờ chính thức. Nếu lịch trống thì KHÔNG ghi đè giờ nhập tay.
     function syncCalendarToSalary(shouldSwitchTab = false) {
+      if (!dataReady) return;
       const rec = state.monthsData[state.currentMonth];
-      const days = Object.values(rec.calendarDays || {});
-      if (days.length === 0 && shouldSwitchTab) {
-        switchTab('dashboard');
+      const days = Object.values(rec.calendarDays || {}).filter(d => d && typeof d === 'object');
+      const hasAnyHours = days.some(hasWorkHours);
+      if (days.length === 0 || (!hasAnyHours && !days.some(d => d.off))) {
+        loadMonthToUI();
+        saveAndCalc(true);
+        if (shouldSwitchTab) switchTab('dashboard');
         return;
       }
       OFFICIAL_ITEMS.forEach(i => rec.officialHours[i.key] = 0);
       days.forEach(d => {
-        CALENDAR_HOUR_KEYS.forEach(k => {
-          rec.officialHours[k] += (d[k] || 0);
-        });
+        CALENDAR_HOUR_KEYS.forEach(k => { rec.officialHours[k] += (parseFloat(d[k]) || 0); });
       });
       loadMonthToUI();
       saveAndCalc(true);
@@ -904,28 +960,34 @@
       updateGoalPlanner();
       const ctx = document.getElementById('incomePieChart');
       if (!ctx) return;
-      const dataVals = [Math.max(0, res.workingSalaryRounded - res.otMoneyRounded), res.otMoneyRounded, res.allowanceSum];
+      const dataVals = [
+        Math.max(0, res.workingSalaryRounded - res.otMoneyRounded),
+        res.otMoneyRounded,
+        res.allowanceSum
+      ];
       if (pieChartInstance) {
         pieChartInstance.data.datasets[0].data = dataVals;
         pieChartInstance.update();
       } else {
         pieChartInstance = new Chart(ctx, {
           type: 'doughnut',
-          data: { labels: ['Lương Chuẩn', 'OT/CN', 'Phụ Cấp'], datasets: [{ data: dataVals, backgroundColor: ['#3b82f6', '#f59e0b', '#10b981'], borderWidth: 0 }] },
+          data: { labels: ['Lương Chuẩn', 'OT/CN/Lễ', 'Phụ Cấp'], datasets: [{ data: dataVals, backgroundColor: ['#3b82f6', '#f59e0b', '#10b981'], borderWidth: 0 }] },
           options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
         });
       }
     }
 
     function updateGoalPlanner() {
-      const res = calculateMonth(state.monthsData[state.currentMonth]);
+      const rec = state.monthsData[state.currentMonth];
+      if (!rec) return;
+      const res = calculateMonth(rec);
       const targetNet = parseFloat(document.getElementById('targetNetInput').value) || 0;
       const diff = targetNet - res.netRounded;
       const box = document.getElementById('goalResultBox');
-      if (diff <= 0) {
-        box.innerHTML = `<div class="font-bold text-emerald-600">🎉 Đạt mục tiêu! Vượt ${fmtVND(Math.abs(diff))}</div>`;
-      } else if (res.exactHourly <= 0) {
+      if (res.exactHourly <= 0) {
         box.innerHTML = `<div class="text-slate-500">Vui lòng nhập Lương cơ bản để tính mục tiêu.</div>`;
+      } else if (diff <= 0) {
+        box.innerHTML = `<div class="font-bold text-emerald-600">🎉 Đạt mục tiêu! Vượt ${fmtVND(Math.abs(diff))}</div>`;
       } else {
         const neededOtHours = (diff / (res.exactHourly * 1.5)).toFixed(1);
         const neededSunDays = (diff / (res.exactHourly * 2.0 * 8)).toFixed(1);
@@ -940,22 +1002,45 @@
           ? 'tab-btn px-3 sm:px-4 py-2.5 text-[13px] sm:text-sm font-semibold border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 flex items-center gap-1.5 whitespace-nowrap shrink-0'
           : 'tab-btn px-3 sm:px-4 py-2.5 text-[13px] sm:text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 flex items-center gap-1.5 whitespace-nowrap shrink-0';
       });
+      if (tabName === 'analytics' && pieChartInstance) setTimeout(() => pieChartInstance.resize(), 0);
     }
 
-    function toggleDarkMode() { document.documentElement.classList.toggle('dark'); }
+    function toggleDarkMode() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      localStorage.setItem('DOBEST_DARK', isDark ? '1' : '0');
+    }
+    if (localStorage.getItem('DOBEST_DARK') === '1') document.documentElement.classList.add('dark');
+
+    function csvCell(s) { return `"${String(s).replace(/"/g, '""')}"`; }
 
     function exportCSV() {
+      if (!dataReady) return;
       const rec = state.monthsData[state.currentMonth];
       const res = calculateMonth(rec);
       let csv = '\uFEFFKhoản mục,Số giờ,Đơn giá (VNĐ),Thành tiền (VNĐ)\n';
-      res.officialBreakdown.forEach(b => csv += `"${b.label}",${b.hrs},${b.unitRounded},${b.lineRounded}\n`);
-      ALLOWANCE_ITEMS.forEach(a => csv += `"Phụ cấp: ${a.label}",-,-,${rec.allowances[a.key] || 0}\n`);
-      csv += `"TỔNG LƯƠNG (GROSS)",,,${res.grossRounded}\n"Trừ BHXH (${rec.bhxhRate}%)",,,-${res.bhxhRounded}\n"THỰC LĨNH (NET)",,,${res.netRounded}\n`;
+      csv += `${csvCell('Nhân viên: ' + rec.empName + ' (' + rec.empId + ') - Tháng ' + state.currentMonth)},,,\n`;
+      res.probationBreakdown.forEach(b => { if (b.hrs > 0) csv += `${csvCell('Thử việc: ' + b.label)},${b.hrs},${b.unitRounded},${b.lineRounded}\n`; });
+      res.officialBreakdown.forEach(b => csv += `${csvCell(b.label)},${b.hrs},${b.unitRounded},${b.lineRounded}\n`);
+      ALLOWANCE_ITEMS.forEach(a => csv += `${csvCell('Phụ cấp: ' + a.label)},,,${rec.allowances[a.key] || 0}\n`);
+      csv += `${csvCell('TỔNG LƯƠNG (GROSS)')},,,${res.grossRounded}\n`;
+      csv += `${csvCell('Trừ BHXH (' + rec.bhxhRate + '%)')},,,-${res.bhxhRounded}\n`;
+      csv += `${csvCell('Thuế TNCN')},,,-${rec.taxAmount || 0}\n`;
+      csv += `${csvCell('Phạt/Khác')},,,-${rec.penaltyAmount || 0}\n`;
+      csv += `${csvCell('THỰC LĨNH (NET)')},,,${res.netRounded}\n`;
       const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+      a.href = url;
       a.download = `Phieu_Luong_${currentEmpId}_${state.currentMonth}.csv`;
+      document.body.appendChild(a);
       a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
+
+    // Phím Esc đóng modal; lưu khi rời trang / ẩn tab
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDayModal(); });
+    window.addEventListener('beforeunload', flushCloudSave);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flushCloudSave(); });
 
     window.addEventListener('DOMContentLoaded', initApp);
   </script>
