@@ -1,1048 +1,855 @@
 <!DOCTYPE html>
-<html lang="vi" class="scroll-smooth">
+<html lang="vi">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="Ứng dụng quản lý lương, chấm công ca ngày/đêm, phiếu lương in A4 và phân tích thu nhập đồng bộ Firebase thời gian thực cho PC và điện thoại." />
+  <meta name="theme-color" content="#1d4ed8" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Lương HAI" />
   <title>Quản Lý Lương của Hải</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script src="https://unpkg.com/lucide@0.294.0/dist/umd/lucide.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 
-  <!-- Firebase SDKs -->
-  <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-database-compat.js"></script>
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="apple-touch-icon" href="/icons/icon.svg" />
+  <link rel="manifest" href="/manifest.json" />
 
+  <!-- Vietnamese-optimized typography + tabular financial monospace -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Apply saved theme before first paint to prevent flash -->
   <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          colors: { brand: { 50: '#eff6ff', 100: '#dbeafe', 500: '#3b82f6', 600: '#2563eb', 700: '#1d4ed8', 900: '#1e3a8a' } }
-        }
-      }
+    if (localStorage.getItem('DOBEST_DARK') === '1') {
+      document.documentElement.classList.add('dark');
     }
   </script>
-  <style>
-    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-    body { font-family: 'Inter', system-ui, -apple-system, sans-serif; -webkit-tap-highlight-color: transparent; }
-    .no-scrollbar::-webkit-scrollbar { display: none; }
-    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
-    @media print {
-      body * { visibility: hidden; }
-      #printable-payslip, #printable-payslip * { visibility: visible; }
-      #printable-payslip { position: absolute; left: 0; top: 0; width: 100%; box-shadow: none !important; border: none !important; margin: 0; }
-      .no-print { display: none !important; }
-      html, body { height: auto !important; overflow: hidden; }
-    }
-    input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { opacity: 1; }
-    @keyframes slideUp { from { transform: translateY(100%); } to { transform: translateY(0); } }
-    .bottom-sheet { animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1); }
-  </style>
+  <link rel="stylesheet" href="/css/styles.css" />
+
+  <!-- Libraries -->
+  <script src="https://unpkg.com/lucide@0.294.0/dist/umd/lucide.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+
+  <!-- Firebase Compat SDKs (exact version & compatibility) -->
+  <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/10.8.1/firebase-database-compat.js" defer></script>
 </head>
-<body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-screen transition-colors duration-200 pb-20 sm:pb-6">
+<body>
+  <div class="app-shell">
 
-  <!-- Top Navbar -->
-  <header class="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur border-b border-slate-200 dark:border-slate-800 no-print shadow-sm">
-    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 sm:py-3 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-
-      <div class="flex items-center justify-between w-full sm:w-auto gap-3">
-        <div class="flex items-center gap-2.5">
-          <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white font-extrabold text-base sm:text-lg shadow-md">HAI</div>
-          <div>
-            <h1 class="text-base sm:text-xl font-extrabold tracking-tight text-slate-900 dark:text-white flex items-center gap-1.5">
-              Bảng Tính Lương <span class="text-[10px] sm:text-xs bg-emerald-500 text-white px-1.5 py-0.5 rounded-full relative -top-0.5">V6.1</span>
-            </h1>
-            <div class="flex items-center gap-1 mt-0.5">
-              <select id="empSelector" onchange="switchEmployee(this.value)" class="text-xs sm:text-sm font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 rounded-md px-1.5 py-0.5 outline-none focus:ring-2 focus:ring-blue-500 max-w-[150px] sm:max-w-[200px] truncate">
-                <option value="DB0351">Đang tải NS...</option>
-              </select>
-              <button onclick="addNewEmployee()" class="p-1 rounded bg-blue-100 text-blue-700 hover:bg-blue-200 dark:bg-blue-900 dark:text-blue-300 transition" title="Thêm Nhân Sự">
-                <i data-lucide="user-plus" class="w-3.5 h-3.5"></i>
-              </button>
-            </div>
+    <!-- ==================== DESKTOP SIDEBAR (PC) ==================== -->
+    <aside class="sidebar no-print" aria-label="Điều hướng chính">
+      <div class="brand-lockup">
+        <div class="brand-mark" aria-hidden="true">HAI</div>
+        <div>
+          <div class="brand-title">Bảng Tính Lương</div>
+          <div class="brand-subtitle">
+            <span>Quản Lý Lương của Hải</span>
+            <span class="version-tag">V7.0</span>
           </div>
-        </div>
-
-        <div id="syncStatusWrapper" class="sm:hidden flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600">
-          <span id="syncStatusIcon_m"><i data-lucide="cloud" class="w-3.5 h-3.5 text-slate-400"></i></span>
         </div>
       </div>
 
-      <div class="flex flex-wrap w-full sm:w-auto items-center gap-2 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
-        <div class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-          <span id="syncStatusIcon"><i data-lucide="cloud" class="w-4 h-4 text-slate-400 animate-pulse"></i></span>
-          <span id="syncStatusText">Đang kết nối...</span>
+      <div>
+        <div class="sidebar-section-label">Nhân sự</div>
+        <div class="emp-box">
+          <select id="empSelector" class="emp-select" aria-label="Chọn nhân sự">
+            <option value="DB0351">Đang tải NS...</option>
+          </select>
+          <button type="button" id="btnAddEmpDesktop" class="btn btn-icon btn-soft-brand" title="Thêm Nhân Sự mới" aria-label="Thêm nhân sự mới">
+            <i data-lucide="user-plus"></i>
+          </button>
         </div>
+      </div>
 
-        <div class="flex items-center bg-slate-100 dark:bg-slate-800 rounded-lg px-2.5 py-1.5 border border-slate-200 dark:border-slate-700 shrink-0">
-          <i data-lucide="calendar" class="w-4 h-4 text-blue-600 dark:text-blue-400 mr-1.5"></i>
-          <input type="month" id="monthPicker" class="bg-transparent text-sm font-semibold outline-none cursor-pointer w-[115px]" />
-        </div>
-
-        <button onclick="exportCSV()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm transition shrink-0" title="Xuất file CSV (mở được bằng Excel)">
-          <i data-lucide="file-spreadsheet" class="w-4 h-4"></i><span class="hidden sm:inline">Xuất CSV</span>
+      <nav class="sidebar-nav" aria-label="Các mục chính">
+        <div class="sidebar-section-label">Không gian làm việc</div>
+        <button type="button" data-tab="dashboard" class="nav-item is-active" id="nav-desktop-dashboard">
+          <i data-lucide="calculator"></i>
+          <span>Bảng Lương</span>
         </button>
+        <button type="button" data-tab="calendar" class="nav-item" id="nav-desktop-calendar">
+          <i data-lucide="calendar-check-2"></i>
+          <span>Chấm Công</span>
+          <span class="nav-badge" id="navCalendarBadge">0 ngày</span>
+        </button>
+        <button type="button" data-tab="payslip" class="nav-item" id="nav-desktop-payslip">
+          <i data-lucide="file-text"></i>
+          <span>Phiếu In</span>
+        </button>
+        <button type="button" data-tab="analytics" class="nav-item" id="nav-desktop-analytics">
+          <i data-lucide="bar-chart-3"></i>
+          <span>Phân Tích</span>
+        </button>
+      </nav>
 
-        <button onclick="toggleDarkMode()" class="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition shrink-0">
-          <i data-lucide="moon" class="w-4 h-4"></i>
+      <div class="sidebar-footer">
+        <div class="sync-card" id="syncCardDesktop" role="status" aria-live="polite">
+          <span class="sync-dot is-loading" id="syncDotDesktop"></span>
+          <div class="sync-meta">
+            <div class="sync-title" id="syncTextDesktop">Đang kết nối...</div>
+            <div class="sync-time" id="syncTimeDesktop">Firebase Realtime DB</div>
+          </div>
+        </div>
+
+        <div class="sidebar-actions">
+          <button type="button" id="btnExportCsvDesktop" class="btn btn-sm btn-emerald" title="Xuất file CSV (Excel)">
+            <i data-lucide="file-spreadsheet"></i>
+            <span>Xuất CSV</span>
+          </button>
+          <button type="button" id="btnBackupJsonDesktop" class="btn btn-sm btn-secondary" title="Tải bản sao lưu dữ liệu JSON">
+            <i data-lucide="download"></i>
+            <span>Sao lưu</span>
+          </button>
+        </div>
+
+        <button type="button" id="btnThemeDesktop" class="btn btn-sm btn-secondary" style="width:100%;">
+          <span id="themeIconDesktop"><i data-lucide="moon"></i></span>
+          <span id="themeLabelDesktop">Chế độ Tối</span>
         </button>
       </div>
-    </div>
+    </aside>
 
-    <div class="max-w-7xl mx-auto px-3 sm:px-6 flex gap-1 overflow-x-auto no-scrollbar border-t border-slate-100 dark:border-slate-800/80 pt-1">
-      <button onclick="switchTab('dashboard')" id="tab-btn-dashboard" class="tab-btn px-3 sm:px-4 py-2.5 text-[13px] sm:text-sm font-semibold border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 flex items-center gap-1.5 whitespace-nowrap shrink-0"><i data-lucide="calculator" class="w-4 h-4"></i> Bảng Lương</button>
-      <button onclick="switchTab('calendar')" id="tab-btn-calendar" class="tab-btn px-3 sm:px-4 py-2.5 text-[13px] sm:text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 flex items-center gap-1.5 whitespace-nowrap shrink-0"><i data-lucide="calendar-check-2" class="w-4 h-4"></i> Chấm Công</button>
-      <button onclick="switchTab('payslip')" id="tab-btn-payslip" class="tab-btn px-3 sm:px-4 py-2.5 text-[13px] sm:text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 flex items-center gap-1.5 whitespace-nowrap shrink-0"><i data-lucide="file-text" class="w-4 h-4"></i> Phiếu In</button>
-      <button onclick="switchTab('analytics')" id="tab-btn-analytics" class="tab-btn px-3 sm:px-4 py-2.5 text-[13px] sm:text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 flex items-center gap-1.5 whitespace-nowrap shrink-0"><i data-lucide="bar-chart-3" class="w-4 h-4"></i> Phân Tích</button>
-    </div>
-  </header>
+    <!-- ==================== MAIN CONTENT AREA ==================== -->
+    <div class="main-area">
 
-  <main class="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-4 sm:space-y-6">
-    <!-- KPI -->
-    <section class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 no-print">
-      <div class="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
-        <div class="flex items-center justify-between text-[10px] sm:text-xs font-medium text-slate-500 dark:text-slate-400"><span>THỰC LĨNH (NET)</span><span class="p-1 sm:p-1.5 rounded-lg bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600"><i data-lucide="wallet" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i></span></div>
-        <div id="kpi-net" class="text-lg sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1 truncate">0 ₫</div>
-        <div id="kpi-net-sub" class="text-[10px] sm:text-xs text-slate-400 mt-0.5 sm:mt-1 truncate">Đã trừ BHXH 0 ₫</div>
-      </div>
-      <div class="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
-        <div class="flex items-center justify-between text-[10px] sm:text-xs font-medium text-slate-500 dark:text-slate-400"><span>TỔNG LƯƠNG (GROSS)</span><span class="p-1 sm:p-1.5 rounded-lg bg-blue-100 dark:bg-blue-900/40 text-blue-600"><i data-lucide="trending-up" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i></span></div>
-        <div id="kpi-gross" class="text-lg sm:text-2xl font-extrabold text-blue-600 dark:text-blue-400 mt-1 truncate">0 ₫</div>
-        <div id="kpi-gross-sub" class="text-[10px] sm:text-xs text-slate-400 mt-0.5 sm:mt-1 truncate">Lương giờ công: 0 ₫</div>
-      </div>
-      <div class="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
-        <div class="flex items-center justify-between text-[10px] sm:text-xs font-medium text-slate-500 dark:text-slate-400"><span>GIỜ OT + CN/LỄ</span><span class="p-1 sm:p-1.5 rounded-lg bg-amber-100 dark:bg-amber-900/40 text-amber-600"><i data-lucide="clock" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i></span></div>
-        <div id="kpi-ot-hours" class="text-lg sm:text-2xl font-extrabold text-amber-600 dark:text-amber-400 mt-1 truncate">0.0 h</div>
-        <div id="kpi-ot-money" class="text-[10px] sm:text-xs text-slate-400 mt-0.5 sm:mt-1 truncate">OT/CN/Lễ: 0 ₫</div>
-      </div>
-      <div class="bg-white dark:bg-slate-900 p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
-        <div class="flex items-center justify-between text-[10px] sm:text-xs font-medium text-slate-500 dark:text-slate-400"><span>PHỤ CẤP & THƯỞNG</span><span class="p-1 sm:p-1.5 rounded-lg bg-purple-100 dark:bg-purple-900/40 text-purple-600"><i data-lucide="award" class="w-3.5 h-3.5 sm:w-4 sm:h-4"></i></span></div>
-        <div id="kpi-allowance" class="text-lg sm:text-2xl font-extrabold text-purple-600 dark:text-purple-400 mt-1 truncate">0 ₫</div>
-        <div id="kpi-leave-remain" class="text-[10px] sm:text-xs text-slate-400 mt-0.5 sm:mt-1 truncate">Phép tồn: 0.00 ngày</div>
-      </div>
-    </section>
+      <!-- Mobile Sticky Top Header -->
+      <header class="mobile-header no-print">
+        <div class="mobile-brand">
+          <div class="brand-mark" aria-hidden="true">HAI</div>
+          <div class="mobile-emp-wrap">
+            <select id="empSelectorMobile" class="emp-select" aria-label="Chọn nhân sự">
+              <option value="DB0351">Đang tải NS...</option>
+            </select>
+            <button type="button" id="btnAddEmpMobile" class="btn btn-icon btn-soft-brand" style="width:34px;height:34px;" title="Thêm Nhân Sự" aria-label="Thêm nhân sự">
+              <i data-lucide="user-plus"></i>
+            </button>
+          </div>
+        </div>
+        <div class="mobile-header-right">
+          <div class="sync-pill" id="syncPillMobile" title="Trạng thái đồng bộ Firebase" role="status">
+            <span class="sync-dot is-loading" id="syncDotMobile"></span>
+            <span id="syncTextMobile">Mây</span>
+          </div>
+          <button type="button" id="btnThemeMobile" class="btn btn-icon btn-secondary" style="width:34px;height:34px;" aria-label="Đổi giao diện Sáng/Tối">
+            <span id="themeIconMobile"><i data-lucide="moon"></i></span>
+          </button>
+        </div>
+      </header>
 
-    <!-- TAB 1 -->
-    <section id="tab-dashboard" class="space-y-4 sm:space-y-6">
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6">
-        <div class="lg:col-span-7 space-y-4 sm:space-y-6">
-          <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
-            <div class="flex items-center justify-between mb-4">
-              <h2 class="text-sm sm:text-base font-bold flex items-center gap-2 text-slate-900 dark:text-white"><i data-lucide="sliders" class="w-4 h-4 sm:w-5 sm:h-5 text-blue-600"></i> Hồ Sơ Nhân Viên</h2>
-              <button type="button" onclick="autoResetStandardHours()" class="text-[11px] font-semibold text-blue-600 hover:underline flex items-center gap-1" title="Tính lại giờ công chuẩn theo số ngày không phải Chủ nhật của tháng đang chọn">
-                <i data-lucide="sparkles" class="w-3.5 h-3.5"></i> Tính chuẩn tháng (<span id="autoStdHint">208</span>h)
+      <!-- Workspace Utility Bar (Month Stepper + Title) -->
+      <div class="workspace-bar no-print">
+        <div class="workspace-bar-inner">
+          <div class="workspace-heading">
+            <h1 class="workspace-title" id="workspaceTitle">Bảng Tính Lương</h1>
+            <div class="workspace-sub" id="workspaceSub">Đang tải dữ liệu nhân sự...</div>
+          </div>
+
+          <div class="workspace-controls">
+            <div class="month-stepper" role="group" aria-label="Chọn tháng tính lương">
+              <button type="button" id="btnPrevMonth" class="month-step-btn" title="Tháng trước" aria-label="Tháng trước">
+                <i data-lucide="chevron-left"></i>
               </button>
-            </div>
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div><label class="block text-[11px] sm:text-xs font-medium text-slate-500 mb-1">Họ tên</label><input type="text" id="empName" oninput="saveAndCalc()" class="w-full px-2.5 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 outline-none" /></div>
-              <div><label class="block text-[11px] sm:text-xs font-medium text-slate-500 mb-1">Mã NV 工号</label><input type="text" id="empId" class="w-full px-2.5 py-2 text-xs sm:text-sm font-semibold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800/70 text-slate-500 outline-none" readonly title="Mã NV cố định theo tài khoản" /></div>
-              <div><label class="block text-[11px] sm:text-xs font-medium text-slate-500 mb-1">Lương cơ bản (VNĐ)</label><input type="number" id="baseSalary" step="100000" oninput="saveAndCalc()" class="w-full px-2.5 py-2 text-xs sm:text-sm font-bold text-blue-600 dark:text-blue-400 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 outline-none" /></div>
-              <div><label class="block text-[11px] sm:text-xs font-medium text-slate-500 mb-1">Giờ chuẩn</label><input type="number" id="standardHours" oninput="saveAndCalc()" class="w-full px-2.5 py-2 text-xs sm:text-sm font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:ring-2 focus:ring-blue-500 outline-none" /></div>
-            </div>
-          </div>
-
-          <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
-            <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
-              <h2 class="text-sm sm:text-base font-bold flex items-center gap-2 text-indigo-600 dark:text-indigo-400"><i data-lucide="briefcase" class="w-4 h-4 sm:w-5 sm:h-5"></i> Giờ Công Chính Thức (100%)</h2>
-              <span id="officialSubtotalBadge" class="text-xs font-bold px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-900/40 text-indigo-700 dark:text-indigo-300">0 ₫</span>
-            </div>
-            <div class="overflow-x-auto no-scrollbar"><table class="w-full text-xs sm:text-sm min-w-[500px]"><thead><tr class="text-[11px] sm:text-xs text-slate-400 border-b border-slate-100 dark:border-slate-800"><th class="text-left py-2">Khoản mục</th><th class="text-right py-2 w-20 sm:w-24">Đơn giá/h</th><th class="text-right py-2 w-24 sm:w-28">Số giờ</th><th class="text-right py-2 w-24 sm:w-32">Thành tiền</th></tr></thead><tbody id="officialHoursBody" class="divide-y divide-slate-100 dark:divide-slate-800/60"></tbody></table></div>
-          </div>
-
-          <details class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm group">
-            <summary class="p-4 sm:p-5 cursor-pointer list-none flex items-center justify-between font-bold text-sm text-slate-700 dark:text-slate-200"><span class="flex items-center gap-2"><i data-lucide="user-check" class="w-4 h-4 sm:w-5 sm:h-5 text-amber-500"></i> Giờ Thử Việc (85%) <span class="text-[10px] font-normal text-slate-400">nhập tay</span></span><span id="probationSubtotalBadge" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">0 ₫</span></summary>
-            <div class="px-4 sm:px-5 pb-4 sm:pb-5 pt-2 border-t border-slate-100 dark:border-slate-800 overflow-x-auto no-scrollbar"><table class="w-full text-xs sm:text-sm min-w-[500px]"><thead><tr class="text-[11px] sm:text-xs text-slate-400 border-b border-slate-100 dark:border-slate-800"><th class="text-left py-2">Khoản mục</th><th class="text-right py-2 w-20 sm:w-24">Đơn giá/h</th><th class="text-right py-2 w-24 sm:w-28">Số giờ</th><th class="text-right py-2 w-24 sm:w-32">Thành tiền</th></tr></thead><tbody id="probationHoursBody" class="divide-y divide-slate-100 dark:divide-slate-800/60"></tbody></table></div>
-          </details>
-        </div>
-
-        <div class="lg:col-span-5 space-y-4 sm:space-y-6">
-          <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
-            <div class="flex items-center justify-between mb-4"><h2 class="text-sm sm:text-base font-bold flex items-center gap-2 text-emerald-600 dark:text-emerald-400"><i data-lucide="gift" class="w-4 h-4 sm:w-5 sm:h-5"></i> Các Phụ Cấp & Thưởng</h2><span id="allowanceSubtotalBadge" class="text-xs font-bold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">0 ₫</span></div>
-            <div id="allowancesBody" class="space-y-2"></div>
-          </div>
-
-          <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
-            <h2 class="text-sm sm:text-base font-bold flex items-center gap-2 text-rose-600 dark:text-rose-400 mb-4"><i data-lucide="shield-alert" class="w-4 h-4 sm:w-5 sm:h-5"></i> Khấu Trừ & Phép Tồn</h2>
-            <div class="space-y-3 text-xs sm:text-sm">
-              <div class="flex justify-between items-center gap-2"><span>BHXH (%)</span><input type="number" id="bhxhRate" step="0.1" oninput="saveAndCalc()" class="w-16 sm:w-20 px-2 py-1.5 sm:py-1 text-right font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 outline-none" /><span id="bhxhAmountDisplay" class="font-bold text-rose-600 dark:text-rose-400 w-20 sm:w-24 text-right truncate">0 ₫</span></div>
-              <div class="flex justify-between items-center gap-2"><span>Thuế TNCN (VNĐ)</span><input type="number" id="taxAmount" step="10000" oninput="saveAndCalc()" class="w-32 sm:w-36 px-3 py-1.5 text-right font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 outline-none" /></div>
-              <div class="flex justify-between items-center gap-2"><span>Phạt/Khác (VNĐ)</span><input type="number" id="penaltyAmount" step="10000" oninput="saveAndCalc()" class="w-32 sm:w-36 px-3 py-1.5 text-right font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 outline-none" /></div>
-              <div class="pt-2 border-t flex justify-between items-center gap-2 border-slate-100 dark:border-slate-800"><span>Phép tồn (Ngày)</span><input type="number" id="remainingLeave" step="0.5" oninput="saveAndCalc()" class="w-24 sm:w-28 px-3 py-1.5 text-right font-semibold rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 outline-none" /></div>
-            </div>
-          </div>
-
-          <div class="bg-gradient-to-br from-blue-900 via-indigo-900 to-slate-900 text-white p-5 sm:p-6 rounded-2xl shadow-xl sticky top-20">
-            <div class="flex justify-between mb-4 items-center"><span class="text-[11px] sm:text-xs font-bold uppercase text-blue-300 tracking-wide">Tổng Kết Tháng</span><button onclick="switchTab('payslip')" class="text-[10px] sm:text-xs bg-white/10 hover:bg-white/20 px-2.5 py-1.5 rounded-lg font-semibold flex items-center gap-1"><i data-lucide="printer" class="w-3.5 h-3.5"></i> In Phiếu</button></div>
-            <div class="space-y-2.5 text-[13px] sm:text-sm">
-              <div class="flex justify-between text-blue-100"><span>Giờ công</span><span id="sumWorkingSalary" class="font-semibold">0 ₫</span></div>
-              <div class="flex justify-between text-blue-100"><span>Phụ cấp</span><span id="sumAllowances" class="font-semibold">0 ₫</span></div>
-              <div class="flex justify-between text-sm sm:text-base font-bold text-amber-300 pt-2 border-t border-white/15"><span>GROSS</span><span id="sumGrossSalary">0 ₫</span></div>
-              <div class="flex justify-between text-rose-300"><span>Giảm trừ</span><span id="sumDeductions">0 ₫</span></div>
-              <div class="flex justify-between items-baseline pt-3 border-t border-white/20"><span class="text-base sm:text-lg font-extrabold">THỰC LĨNH</span><span id="sumNetSalary" class="text-2xl sm:text-3xl font-extrabold text-emerald-400 truncate max-w-[180px] sm:max-w-none text-right">0 ₫</span></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 2 -->
-    <section id="tab-calendar" class="hidden space-y-4 sm:space-y-6">
-      <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5 sm:mb-6">
-          <div>
-            <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2"><i data-lucide="calendar-days" class="w-4 h-4 sm:w-5 sm:h-5 text-blue-600"></i> Bảng Chấm Công</h2>
-            <p class="text-[11px] sm:text-xs text-slate-500 mt-1">Lưu ngày trên lịch sẽ tự động cộng giờ sang Bảng Lương (chỉ khi lịch có dữ liệu).</p>
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <button onclick="quickFillFullMonth('day')" class="flex-1 sm:flex-none justify-center px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-200 flex items-center gap-1.5"><i data-lucide="sun" class="w-3.5 h-3.5 text-amber-500"></i> Tháng: Ca Ngày</button>
-            <button onclick="quickFillFullMonth('night')" class="flex-1 sm:flex-none justify-center px-3 py-2 rounded-xl text-[11px] sm:text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5"><i data-lucide="moon" class="w-3.5 h-3.5 text-indigo-500"></i> Tháng: Ca Đêm</button>
-            <button onclick="syncCalendarToSalary(true)" class="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white flex items-center gap-1.5 shadow-sm mt-1 sm:mt-0"><i data-lucide="refresh-cw" class="w-4 h-4"></i> Xem Bảng Lương</button>
-          </div>
-        </div>
-        <div class="grid grid-cols-7 gap-1 sm:gap-2 text-center text-[10px] sm:text-xs font-bold text-slate-500 mb-2"><div class="py-1 text-rose-500">CN</div><div class="py-1">T2</div><div class="py-1">T3</div><div class="py-1">T4</div><div class="py-1">T5</div><div class="py-1">T6</div><div class="py-1 text-blue-600">T7</div></div>
-        <div id="calendarGrid" class="grid grid-cols-7 gap-1.5 sm:gap-2"></div>
-      </div>
-
-      <div id="dayEditorModal" class="hidden fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-sm sm:p-4">
-        <div class="absolute inset-0" onclick="closeDayModal()"></div>
-
-        <div class="bottom-sheet w-full bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl max-h-[90dvh] sm:max-w-lg sm:w-full overflow-y-auto p-5 pb-8 sm:pb-6 shadow-2xl relative z-10 border border-slate-200 dark:border-slate-800">
-          <div class="w-10 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-4 sm:hidden"></div>
-
-          <div class="flex justify-between items-start pb-3 border-b border-slate-100 dark:border-slate-800 mb-4">
-            <div><h3 id="modalDayTitle" class="text-base sm:text-lg font-bold text-slate-900 dark:text-white">Chấm công Ngày</h3><p class="text-xs text-slate-500">Mẫu ca nhanh hoặc bóc tách chi tiết</p></div>
-            <button onclick="closeDayModal()" class="p-1.5 rounded-full bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 transition"><i data-lucide="x" class="w-5 h-5 text-slate-500"></i></button>
-          </div>
-
-          <div class="space-y-4">
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <button type="button" onclick="applyPreset('day')" class="px-2.5 py-2 rounded-xl text-xs border border-amber-300 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200 text-left active:bg-amber-100">☀️ Ca Ngày<br/><span class="text-[10px] text-amber-600 font-normal">8h 100%</span></button>
-              <button type="button" onclick="applyPreset('night')" class="px-2.5 py-2 rounded-xl text-xs border border-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-800 dark:text-indigo-200 text-left active:bg-indigo-100">🌙 Ca Đêm<br/><span class="text-[10px] text-indigo-500 font-normal">2h + 6h</span></button>
-              <button type="button" onclick="applyPreset('sunday_day')" class="px-2.5 py-2 rounded-xl text-xs border border-rose-300 bg-rose-50 dark:bg-rose-950/40 text-rose-800 dark:text-rose-200 text-left active:bg-rose-100">📅 CN Ngày<br/><span class="text-[10px] text-rose-600 font-normal">8h 200%</span></button>
-              <button type="button" onclick="applyPreset('sunday_night')" class="px-2.5 py-2 rounded-xl text-xs border border-purple-300 bg-purple-50 dark:bg-purple-950/40 text-purple-800 dark:text-purple-200 text-left active:bg-purple-100">🌌 CN Đêm<br/><span class="text-[10px] text-purple-600 font-normal">8h 250%</span></button>
-              <button type="button" onclick="applyPreset('holiday_paid')" class="px-2.5 py-2 rounded-xl text-xs border border-sky-300 bg-sky-50 dark:bg-sky-950/40 text-sky-800 dark:text-sky-200 text-left active:bg-sky-100">🎉 Nghỉ Lễ<br/><span class="text-[10px] text-sky-600 font-normal">8h 100%</span></button>
-              <button type="button" onclick="applyPreset('holiday_work')" class="px-2.5 py-2 rounded-xl text-xs border border-orange-300 bg-orange-50 dark:bg-orange-950/40 text-orange-800 dark:text-orange-200 text-left active:bg-orange-100">🔥 Làm Lễ<br/><span class="text-[10px] text-orange-600 font-normal">8h 300%</span></button>
-              <button type="button" onclick="applyPreset('leave_paid')" class="px-2.5 py-2 rounded-xl text-xs border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200 text-left active:bg-emerald-100">🌴 Phép<br/><span class="text-[10px] text-emerald-600 font-normal">8h phép</span></button>
-              <button type="button" onclick="applyPreset('off')" class="px-2.5 py-2 rounded-xl text-xs border border-slate-200 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-left active:bg-slate-200">⛔ Nghỉ<br/><span class="text-[10px] text-slate-500 font-normal">0 giờ</span></button>
-            </div>
-
-            <div class="space-y-3 pt-4 border-t border-slate-100 dark:border-slate-800">
-              <div class="text-[11px] sm:text-xs font-bold text-slate-700 flex justify-between dark:text-slate-200 uppercase tracking-wide">Chi tiết giờ <span id="modalTotalHoursBadge" class="text-blue-600">Tổng: 0h</span></div>
-              <div class="p-3 sm:p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 grid grid-cols-2 gap-3 text-xs sm:text-sm">
-                <div><label class="block text-slate-600 dark:text-slate-300 mb-1">Ngày (100%)</label><input type="number" id="m_regDay" step="0.5" min="0" oninput="updateModalTotal()" class="w-full h-10 px-3 py-2 text-right font-bold rounded-lg border bg-white dark:bg-slate-800 outline-none focus:ring-1 focus:ring-blue-500" /></div>
-                <div><label class="block text-indigo-600 dark:text-indigo-300 mb-1">Đêm (130%)</label><input type="number" id="m_regNight" step="0.5" min="0" oninput="updateModalTotal()" class="w-full h-10 px-3 py-2 text-right font-bold rounded-lg border bg-white dark:bg-slate-800 text-indigo-600 outline-none focus:ring-1 focus:ring-indigo-500" /></div>
-                <div><label class="block text-amber-600 dark:text-amber-400 mb-1">OT Ngày (150%)</label><input type="number" id="m_otDay" step="0.5" min="0" oninput="updateModalTotal()" class="w-full h-10 px-3 py-2 text-right font-bold rounded-lg border bg-white dark:bg-slate-800 text-amber-600 outline-none focus:ring-1 focus:ring-amber-500" /></div>
-                <div><label class="block text-purple-600 dark:text-purple-400 mb-1">OT Đêm (200%)</label><input type="number" id="m_otNight" step="0.5" min="0" oninput="updateModalTotal()" class="w-full h-10 px-3 py-2 text-right font-bold rounded-lg border bg-white dark:bg-slate-800 text-purple-600 outline-none focus:ring-1 focus:ring-purple-500" /></div>
+              <div class="month-input-wrap" id="monthPickerWrap">
+                <i data-lucide="calendar"></i>
+                <span id="monthDisplayLabel" class="month-display-label">Tháng --/----</span>
+                <input type="month" id="monthPicker" class="month-picker-input" aria-label="Chọn tháng tính lương" />
               </div>
-              <details id="extendedHoursDetails" class="text-[11px] sm:text-xs">
-                <summary class="cursor-pointer font-bold text-slate-500 py-2 select-none active:text-slate-800">+ Mở rộng: Giờ CN, Lễ, Phép, Nghỉ khác</summary>
-                <div class="grid grid-cols-2 gap-3 mt-2 p-3 sm:p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm">
-                  <div><label class="block mb-1">Làm CN (200%)</label><input type="number" id="m_sunDay" step="0.5" min="0" oninput="updateModalTotal()" class="w-full h-10 px-3 text-right rounded-lg border bg-white dark:bg-slate-800 outline-none" /></div>
-                  <div><label class="block mb-1">Đêm CN (250%)</label><input type="number" id="m_sunNight" step="0.5" min="0" oninput="updateModalTotal()" class="w-full h-10 px-3 text-right rounded-lg border bg-white dark:bg-slate-800 outline-none" /></div>
-                  <div><label class="block mb-1">OT CN (200%)</label><input type="number" id="m_sunOtDay" step="0.5" min="0" oninput="updateModalTotal()" class="w-full h-10 px-3 text-right rounded-lg border bg-white dark:bg-slate-800 outline-none" /></div>
-                  <div><label class="block mb-1">OT Đêm CN (270%)</label><input type="number" id="m_sunOtNight" step="0.5" min="0" oninput="updateModalTotal()" class="w-full h-10 px-3 text-right rounded-lg border bg-white dark:bg-slate-800 outline-none" /></div>
-                  <div><label class="block mb-1">Ngày lễ (300%)</label><input type="number" id="m_holDay" step="0.5" min="0" oninput="updateModalTotal()" class="w-full h-10 px-3 text-right rounded-lg border bg-white dark:bg-slate-800 outline-none" /></div>
-                  <div><label class="block mb-1">Đêm lễ (330%)</label><input type="number" id="m_holNight" step="0.5" min="0" oninput="updateModalTotal()" class="w-full h-10 px-3 text-right rounded-lg border bg-white dark:bg-slate-800 outline-none" /></div>
-                  <div><label class="block mb-1">Lễ hưởng lương (100%)</label><input type="number" id="m_paidHoliday" step="0.5" min="0" oninput="updateModalTotal()" class="w-full h-10 px-3 text-right rounded-lg border bg-white dark:bg-slate-800 outline-none" /></div>
-                  <div><label class="block mb-1">Phép có lương (100%)</label><input type="number" id="m_paidLeave" step="0.5" min="0" oninput="updateModalTotal()" class="w-full h-10 px-3 text-right rounded-lg border bg-white dark:bg-slate-800 outline-none" /></div>
-                  <div><label class="block mb-1">Việc riêng có lương</label><input type="number" id="m_personalPaidLeave" step="0.5" min="0" oninput="updateModalTotal()" class="w-full h-10 px-3 text-right rounded-lg border bg-white dark:bg-slate-800 outline-none" /></div>
-                  <div><label class="block mb-1">Nghỉ hưởng 70%</label><input type="number" id="m_leave70" step="0.5" min="0" oninput="updateModalTotal()" class="w-full h-10 px-3 text-right rounded-lg border bg-white dark:bg-slate-800 outline-none" /></div>
+              <button type="button" id="btnNextMonth" class="month-step-btn" title="Tháng sau" aria-label="Tháng sau">
+                <i data-lucide="chevron-right"></i>
+              </button>
+            </div>
+
+            <div class="workspace-quick-btns">
+              <button type="button" id="btnTodayMonth" class="btn btn-sm btn-secondary" title="Về tháng hiện tại">Hôm nay</button>
+              <button type="button" id="btnExportCsvMobile" class="btn btn-sm btn-emerald mobile-only" title="Xuất file CSV (Excel)">
+                <i data-lucide="file-spreadsheet"></i>
+                <span>CSV</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Workspace Body -->
+      <main class="workspace-content">
+
+        <!-- Status / Offline / New Month Info Banner -->
+        <div id="statusBanner" class="info-banner hidden no-print" role="status">
+          <span id="statusBannerText"></span>
+          <button type="button" id="btnSaveNowBanner" class="btn btn-sm btn-primary hidden">Lưu tháng này</button>
+        </div>
+
+        <!-- KPI Summary Strip -->
+        <section class="kpi-grid no-print" aria-label="Tổng quan lương tháng">
+          <article class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Thực Lĩnh (NET)</span>
+              <span class="kpi-icon tone-emerald"><i data-lucide="wallet"></i></span>
+            </div>
+            <div id="kpi-net" class="kpi-value tone-emerald">0&nbsp;₫</div>
+            <div id="kpi-net-sub" class="kpi-sub">Khấu trừ: 0&nbsp;₫</div>
+          </article>
+
+          <article class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Tổng (GROSS)</span>
+              <span class="kpi-icon tone-brand"><i data-lucide="trending-up"></i></span>
+            </div>
+            <div id="kpi-gross" class="kpi-value tone-brand">0&nbsp;₫</div>
+            <div id="kpi-gross-sub" class="kpi-sub">Giờ công: 0&nbsp;₫</div>
+          </article>
+
+          <article class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">OT + CN / Lễ</span>
+              <span class="kpi-icon tone-amber"><i data-lucide="clock"></i></span>
+            </div>
+            <div id="kpi-ot-hours" class="kpi-value tone-amber">0.0 h</div>
+            <div id="kpi-ot-money" class="kpi-sub">OT/CN/Lễ: 0&nbsp;₫</div>
+          </article>
+
+          <article class="kpi-card">
+            <div class="kpi-top">
+              <span class="kpi-label">Phụ Cấp</span>
+              <span class="kpi-icon tone-teal"><i data-lucide="award"></i></span>
+            </div>
+            <div id="kpi-allowance" class="kpi-value tone-teal">0&nbsp;₫</div>
+            <div id="kpi-leave-remain" class="kpi-sub">Phép tồn: 0.00 ngày</div>
+          </article>
+        </section>
+
+        <!-- ==================== TAB 1: BẢNG LƯƠNG ==================== -->
+        <section id="tab-dashboard" aria-label="Bảng tính lương chi tiết">
+          <div class="dashboard-grid">
+
+            <!-- Left Column: Profile + Official Hours + Probation Hours -->
+            <div class="stack-col">
+
+              <!-- Employee Profile Card -->
+              <div class="card">
+                <div class="card-header">
+                  <div class="card-title-group">
+                    <span class="card-title-icon kpi-icon tone-brand"><i data-lucide="sliders"></i></span>
+                    <div>
+                      <h2 class="card-title">Hồ Sơ Nhân Viên</h2>
+                      <p class="card-subtitle">Thông tin lương cơ bản &amp; giờ chuẩn tháng</p>
+                    </div>
+                  </div>
+                  <button type="button" id="btnAutoStdHours" class="btn btn-sm btn-soft-brand" title="Tính lại giờ công chuẩn theo số ngày không phải Chủ nhật của tháng đang chọn">
+                    <i data-lucide="sparkles"></i>
+                    <span>Chuẩn tháng (<span id="autoStdHint">208</span>h)</span>
+                  </button>
+                </div>
+
+                <div class="field-grid-4">
+                  <div class="field">
+                    <label class="field-label" for="empName">Họ tên</label>
+                    <input type="text" id="empName" class="input" autocomplete="name" />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="empId">Mã NV 工号</label>
+                    <input type="text" id="empId" class="input" readonly title="Mã NV cố định theo tài khoản" />
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="baseSalary">Lương cơ bản (VNĐ)</label>
+                    <input type="number" id="baseSalary" step="100000" min="0" inputmode="numeric" class="input input-money" />
+                    <span class="field-hint" id="baseSalaryHint">0 ₫</span>
+                  </div>
+                  <div class="field">
+                    <label class="field-label" for="standardHours">Giờ chuẩn</label>
+                    <input type="number" id="standardHours" min="1" inputmode="decimal" class="input" />
+                    <span class="field-hint" id="stdDaysHint">26 ngày công</span>
+                  </div>
+                </div>
+
+                <div class="hourly-rate-bar">
+                  <span>Đơn giá chuẩn (100%): <strong id="hourlyRate100">0 ₫/h</strong></span>
+                  <span>OT Ngày (150%): <strong id="hourlyRate150">0 ₫/h</strong></span>
+                  <span>CN (200%): <strong id="hourlyRate200">0 ₫/h</strong></span>
+                </div>
+              </div>
+
+              <!-- Official Hours Card -->
+              <div class="card">
+                <div class="card-header">
+                  <div class="card-title-group">
+                    <span class="card-title-icon kpi-icon tone-brand"><i data-lucide="briefcase"></i></span>
+                    <div>
+                      <h2 class="card-title">Giờ Công Chính Thức (100%)</h2>
+                      <p class="card-subtitle" id="officialHoursSummary">Tổng: 0.0 giờ</p>
+                    </div>
+                  </div>
+                  <div class="flex-row flex-wrap">
+                    <div class="segment-group" role="tablist" aria-label="Lọc dòng giờ công">
+                      <button type="button" id="filterAllBtn" class="segment-btn is-active" data-filter="all">Tất cả</button>
+                      <button type="button" id="filterActiveBtn" class="segment-btn" data-filter="active">Có giờ</button>
+                    </div>
+                    <span id="officialSubtotalBadge" class="subtotal-pill">0 ₫</span>
+                  </div>
+                </div>
+
+                <div class="hours-table-head" aria-hidden="true">
+                  <div>Khoản mục</div>
+                  <div class="text-right">Đơn giá/h</div>
+                  <div class="text-right">Số giờ</div>
+                  <div class="text-right">Thành tiền</div>
+                </div>
+                <div id="officialHoursBody" class="hours-list"></div>
+                <div id="officialEmptyFilter" class="empty-filter-note hidden">Chưa có dòng nào nhập giờ. Chuyển sang "Tất cả" để nhập giờ công.</div>
+              </div>
+
+              <!-- Probation Hours Collapsible Card -->
+              <details class="accordion-card" id="probationDetails">
+                <summary class="accordion-summary">
+                  <div class="card-title-group">
+                    <span class="card-title-icon kpi-icon tone-amber"><i data-lucide="user-check"></i></span>
+                    <div>
+                      <h2 class="card-title">Giờ Thử Việc (85%)</h2>
+                      <p class="card-subtitle">Nhập tay nếu có ngày thử việc trong tháng</p>
+                    </div>
+                  </div>
+                  <div class="flex-row">
+                    <span id="probationSubtotalBadge" class="subtotal-pill tone-neutral">0 ₫</span>
+                    <i data-lucide="chevron-down" class="accordion-chevron"></i>
+                  </div>
+                </summary>
+                <div class="accordion-body">
+                  <div class="hours-table-head" aria-hidden="true">
+                    <div>Khoản mục</div>
+                    <div class="text-right">Đơn giá/h</div>
+                    <div class="text-right">Số giờ</div>
+                    <div class="text-right">Thành tiền</div>
+                  </div>
+                  <div id="probationHoursBody" class="hours-list"></div>
                 </div>
               </details>
-              <div><label class="block text-xs font-semibold mb-1">Ghi chú (Tùy chọn)</label><input type="text" id="m_note" class="w-full h-10 px-3 py-2 text-xs sm:text-sm rounded-xl border border-slate-200 dark:bg-slate-800 outline-none focus:ring-1 focus:ring-blue-500" /></div>
             </div>
-            <div class="flex justify-between items-center pt-4 border-t border-slate-100 dark:border-slate-800">
-              <button type="button" onclick="clearCurrentDay()" class="text-xs sm:text-sm text-rose-600 font-semibold p-2 -ml-2 active:bg-rose-50 rounded-lg">Xóa ngày</button>
-              <div class="flex gap-2">
-                <button onclick="closeDayModal()" class="px-4 py-2.5 sm:py-2 rounded-xl text-sm font-semibold bg-slate-100 dark:bg-slate-800">Hủy</button>
-                <button onclick="saveDayAttendance()" class="px-5 py-2.5 sm:py-2 rounded-xl text-sm font-bold bg-blue-600 text-white active:bg-blue-700 shadow-sm">Lưu Ngày Này</button>
+
+            <!-- Right Column: Allowances + Deductions + Sticky Summary -->
+            <div class="stack-col">
+
+              <!-- Allowances Card -->
+              <div class="card">
+                <div class="card-header">
+                  <div class="card-title-group">
+                    <span class="card-title-icon kpi-icon tone-emerald"><i data-lucide="gift"></i></span>
+                    <div>
+                      <h2 class="card-title">Các Phụ Cấp &amp; Thưởng</h2>
+                      <p class="card-subtitle">Các mục "Cố định" tự giữ sang tháng mới</p>
+                    </div>
+                  </div>
+                  <span id="allowanceSubtotalBadge" class="subtotal-pill tone-emerald">0 ₫</span>
+                </div>
+                <div id="allowancesBody" class="allowance-list"></div>
+              </div>
+
+              <!-- Deductions & Leave Card -->
+              <div class="card">
+                <div class="card-header">
+                  <div class="card-title-group">
+                    <span class="card-title-icon kpi-icon" style="background:var(--rose-50);color:var(--rose-600);"><i data-lucide="shield-alert"></i></span>
+                    <div>
+                      <h2 class="card-title">Khấu Trừ &amp; Phép Tồn</h2>
+                      <p class="card-subtitle">BHXH tính trên lương cơ bản</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div>
+                  <div class="deduction-row">
+                    <label class="allowance-label" for="bhxhRate">BHXH (%)</label>
+                    <div class="bhxh-group">
+                      <input type="number" id="bhxhRate" step="0.1" min="0" inputmode="decimal" class="allowance-input" style="width:78px;" />
+                      <span id="bhxhAmountDisplay" class="bhxh-amount">0 ₫</span>
+                    </div>
+                  </div>
+                  <div class="deduction-row">
+                    <label class="allowance-label" for="taxAmount">Thuế TNCN (VNĐ)</label>
+                    <input type="number" id="taxAmount" step="10000" min="0" inputmode="numeric" class="allowance-input" />
+                  </div>
+                  <div class="deduction-row">
+                    <label class="allowance-label" for="penaltyAmount">Phạt / Khác (VNĐ)</label>
+                    <input type="number" id="penaltyAmount" step="10000" min="0" inputmode="numeric" class="allowance-input" />
+                  </div>
+                  <div class="deduction-row">
+                    <label class="allowance-label" for="remainingLeave">Phép tồn (Ngày)</label>
+                    <input type="number" id="remainingLeave" step="0.5" inputmode="decimal" class="allowance-input" style="width:104px;" />
+                  </div>
+                </div>
+              </div>
+
+              <!-- Executive Monthly Summary Card -->
+              <div class="summary-card">
+                <div class="summary-top">
+                  <span class="summary-eyebrow">Tổng Kết Tháng</span>
+                  <div class="summary-actions-inline">
+                    <button type="button" id="btnCopyZaloSummary" class="btn btn-sm btn-ghost-dark" title="Sao chép tóm tắt gửi Zalo">
+                      <i data-lucide="copy"></i>
+                      <span>Copy</span>
+                    </button>
+                    <button type="button" id="btnGotoPayslip" class="btn btn-sm btn-ghost-dark">
+                      <i data-lucide="printer"></i>
+                      <span>In Phiếu</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="summary-lines">
+                  <div class="summary-line">
+                    <span>Lương giờ công</span>
+                    <strong id="sumWorkingSalary">0 ₫</strong>
+                  </div>
+                  <div class="summary-line">
+                    <span>Phụ cấp &amp; thưởng</span>
+                    <strong id="sumAllowances">0 ₫</strong>
+                  </div>
+                  <div class="summary-line summary-gross">
+                    <span>TỔNG LƯƠNG (GROSS)</span>
+                    <strong id="sumGrossSalary">0 ₫</strong>
+                  </div>
+                  <div class="summary-line summary-deduct">
+                    <span>Các khoản giảm trừ</span>
+                    <strong id="sumDeductions">- 0 ₫</strong>
+                  </div>
+                  <div class="summary-net">
+                    <span class="summary-net-label">THỰC LĨNH</span>
+                    <span id="sumNetSalary" class="summary-net-value">0 ₫</span>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
+        </section>
+
+        <!-- ==================== TAB 2: CHẤM CÔNG ==================== -->
+        <section id="tab-calendar" class="hidden" aria-label="Bảng chấm công theo ngày">
+          <div class="card">
+            <div class="card-header">
+              <div class="card-title-group">
+                <span class="card-title-icon kpi-icon tone-brand"><i data-lucide="calendar-days"></i></span>
+                <div>
+                  <h2 class="card-title">Bảng Chấm Công</h2>
+                  <p class="card-subtitle">Chạm vào từng ngày để chấm công; giờ công tự động cộng sang Bảng Lương.</p>
+                </div>
+              </div>
+              <div class="flex-row flex-wrap">
+                <button type="button" id="btnQuickFillDay" class="btn btn-sm btn-secondary">
+                  <i data-lucide="sun" class="text-amber"></i>
+                  <span>Tháng: Ca Ngày</span>
+                </button>
+                <button type="button" id="btnQuickFillNight" class="btn btn-sm btn-soft-night">
+                  <i data-lucide="moon"></i>
+                  <span>Tháng: Ca Đêm</span>
+                </button>
+                <button type="button" id="btnSyncViewSalary" class="btn btn-sm btn-primary">
+                  <i data-lucide="refresh-cw"></i>
+                  <span>Xem Bảng Lương</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Calendar Month Live Stats -->
+            <div class="cal-stats-strip">
+              <div class="cal-stat-chip">
+                <span class="cal-stat-label">Ngày đã chấm công</span>
+                <span class="cal-stat-val" id="calStatDays">0 ngày</span>
+              </div>
+              <div class="cal-stat-chip">
+                <span class="cal-stat-label">Số ca đêm</span>
+                <span class="cal-stat-val text-night" id="calStatNights">0 ca</span>
+              </div>
+              <div class="cal-stat-chip">
+                <span class="cal-stat-label">Tổng giờ trên lịch</span>
+                <span class="cal-stat-val text-brand" id="calStatTotalHrs">0.0 h</span>
+              </div>
+              <div class="cal-stat-chip">
+                <span class="cal-stat-label">Giờ OT / CN / Lễ</span>
+                <span class="cal-stat-val text-amber" id="calStatOtHrs">0.0 h</span>
+              </div>
+            </div>
+
+            <div class="cal-weekdays" aria-hidden="true">
+              <div class="is-sun">CN</div>
+              <div>T2</div>
+              <div>T3</div>
+              <div>T4</div>
+              <div>T5</div>
+              <div>T6</div>
+              <div class="is-sat">T7</div>
+            </div>
+
+            <div id="calendarGrid" class="cal-grid"></div>
+
+            <div class="cal-legend">
+              <span class="cal-legend-item"><span class="legend-swatch" style="background:var(--brand-500);"></span> Ca ngày</span>
+              <span class="cal-legend-item"><span class="legend-swatch" style="background:var(--night-600);"></span> Ca đêm</span>
+              <span class="cal-legend-item"><span class="legend-swatch" style="background:var(--amber-500);"></span> CN / Lễ / OT</span>
+              <span class="cal-legend-item"><span class="legend-swatch" style="background:var(--emerald-500);border-radius:50%;"></span> Có ghi chú</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 3: PHIẾU IN ==================== -->
+        <section id="tab-payslip" class="hidden" aria-label="Phiếu lương bản in">
+          <div class="card no-print">
+            <div class="flex-between flex-wrap">
+              <div class="card-title-group">
+                <span class="card-title-icon kpi-icon tone-brand"><i data-lucide="file-text"></i></span>
+                <div>
+                  <h2 class="card-title">Mẫu Phiếu Lương</h2>
+                  <p class="card-subtitle">Định dạng chuẩn A4, sẵn sàng in hoặc lưu PDF</p>
+                </div>
+              </div>
+              <div class="flex-row flex-wrap">
+                <button type="button" id="btnCopyPayslipText" class="btn btn-sm btn-secondary">
+                  <i data-lucide="copy"></i>
+                  <span>Copy gửi Zalo</span>
+                </button>
+                <button type="button" id="btnPrintPayslip" class="btn btn-sm btn-primary">
+                  <i data-lucide="printer"></i>
+                  <span>In / Lưu PDF</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="payslip-paper-wrap mt-3">
+            <div id="printable-payslip" class="payslip-sheet">
+              <table class="payslip-table">
+                <thead>
+                  <tr><th colspan="4" class="ps-head-company">CÔNG TY</th></tr>
+                  <tr>
+                    <td class="ps-bold">Tên</td>
+                    <td colspan="3" id="ps-empName" class="ps-center ps-bold"></td>
+                  </tr>
+                  <tr>
+                    <td class="ps-bold">Mã</td>
+                    <td colspan="3" id="ps-empId" class="ps-center ps-bold"></td>
+                  </tr>
+                  <tr>
+                    <td colspan="4" id="ps-monthTitle" class="ps-center ps-bold" style="padding:6px 8px;"></td>
+                  </tr>
+                  <tr>
+                    <td class="ps-bg-orange ps-center">Lương cơ bản</td>
+                    <td id="ps-baseSalary" class="ps-bg-orange ps-center"></td>
+                    <td class="ps-bold ps-center">Giờ công chuẩn</td>
+                    <td id="ps-standardHours" class="ps-bold ps-right"></td>
+                  </tr>
+                </thead>
+                <tbody id="ps-tableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- ==================== TAB 4: PHÂN TÍCH ==================== -->
+        <section id="tab-analytics" class="hidden" aria-label="Phân tích thu nhập và mục tiêu">
+          <div class="analytics-grid">
+            <!-- Breakdown Doughnut Card -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title-group">
+                  <span class="card-title-icon kpi-icon tone-brand"><i data-lucide="pie-chart"></i></span>
+                  <div>
+                    <h2 class="card-title">Cơ Cấu Thu Nhập</h2>
+                    <p class="card-subtitle">Tỷ trọng lương chuẩn, OT và phụ cấp</p>
+                  </div>
+                </div>
+              </div>
+              <div class="chart-box">
+                <canvas id="incomePieChart"></canvas>
+                <div id="pieEmptyState" class="chart-empty hidden">Chưa có dữ liệu thu nhập trong tháng này.</div>
+              </div>
+              <div class="breakdown-legend">
+                <div class="breakdown-item">
+                  <span class="breakdown-item-label"><span class="legend-swatch" style="background:#2563eb;"></span> Lương chuẩn</span>
+                  <span class="breakdown-item-val" id="legendRegularVal">0 ₫</span>
+                </div>
+                <div class="breakdown-item">
+                  <span class="breakdown-item-label"><span class="legend-swatch" style="background:#d97706;"></span> OT / CN / Lễ</span>
+                  <span class="breakdown-item-val" id="legendOtVal">0 ₫</span>
+                </div>
+                <div class="breakdown-item">
+                  <span class="breakdown-item-label"><span class="legend-swatch" style="background:#059669;"></span> Phụ cấp</span>
+                  <span class="breakdown-item-val" id="legendAllowVal">0 ₫</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- Goal Planner Card -->
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title-group">
+                  <span class="card-title-icon kpi-icon tone-emerald"><i data-lucide="target"></i></span>
+                  <div>
+                    <h2 class="card-title">Mục Tiêu Thu Nhập (NET)</h2>
+                    <p class="card-subtitle">Ước tính giờ tăng ca cần thêm để đạt mục tiêu</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="field">
+                <label class="field-label" for="targetNetInput">Mức thực lĩnh mong muốn (VNĐ)</label>
+                <input type="number" id="targetNetInput" value="15000000" step="500000" min="0" inputmode="numeric" class="input input-money" style="height:46px;font-size:18px;" />
+              </div>
+
+              <div class="goal-chips mt-2" role="group" aria-label="Chọn nhanh mục tiêu">
+                <button type="button" class="goal-chip" data-goal="10000000">10 triệu</button>
+                <button type="button" class="goal-chip" data-goal="12000000">12 triệu</button>
+                <button type="button" class="goal-chip is-active" data-goal="15000000">15 triệu</button>
+                <button type="button" class="goal-chip" data-goal="18000000">18 triệu</button>
+                <button type="button" class="goal-chip" data-goal="20000000">20 triệu</button>
+              </div>
+
+              <div class="mt-3">
+                <div class="flex-between text-xs" style="margin-bottom:6px;">
+                  <span class="text-muted font-bold">Tiến độ tháng này</span>
+                  <strong id="goalProgressPct" class="tabular text-brand">0%</strong>
+                </div>
+                <div class="progress-track">
+                  <div id="goalProgressBar" class="progress-fill" style="width:0%;"></div>
+                </div>
+              </div>
+
+              <div id="goalResultBox" class="goal-result mt-3"></div>
+            </div>
+          </div>
+
+          <!-- Multi-Month History Trend Card -->
+          <div class="card mt-4">
+            <div class="card-header">
+              <div class="card-title-group">
+                <span class="card-title-icon kpi-icon tone-teal"><i data-lucide="line-chart"></i></span>
+                <div>
+                  <h2 class="card-title">Lịch Sử Thu Nhập Các Tháng Đã Lưu</h2>
+                  <p class="card-subtitle">So sánh Tổng Lương (GROSS) và Thực Lĩnh (NET) trực tiếp từ dữ liệu Firebase</p>
+                </div>
+              </div>
+              <button type="button" id="btnBackupJsonAnalytics" class="btn btn-sm btn-secondary">
+                <i data-lucide="download"></i>
+                <span>Sao lưu JSON</span>
+              </button>
+            </div>
+            <div class="chart-box-wide">
+              <canvas id="historyTrendChart"></canvas>
+              <div id="historyEmptyState" class="chart-empty hidden">Chưa có dữ liệu các tháng để so sánh.</div>
+            </div>
+            <div id="savedMonthsList" class="history-pills"></div>
+          </div>
+        </section>
+
+      </main>
+    </div>
+
+    <!-- ==================== MOBILE BOTTOM NAVIGATION ==================== -->
+    <nav class="mobile-bottom-nav no-print" aria-label="Điều hướng điện thoại">
+      <button type="button" data-tab="dashboard" class="bottom-nav-btn is-active" id="nav-mobile-dashboard">
+        <i data-lucide="calculator"></i>
+        <span>Bảng Lương</span>
+      </button>
+      <button type="button" data-tab="calendar" class="bottom-nav-btn" id="nav-mobile-calendar">
+        <i data-lucide="calendar-check-2"></i>
+        <span>Chấm Công</span>
+      </button>
+      <button type="button" data-tab="payslip" class="bottom-nav-btn" id="nav-mobile-payslip">
+        <i data-lucide="file-text"></i>
+        <span>Phiếu In</span>
+      </button>
+      <button type="button" data-tab="analytics" class="bottom-nav-btn" id="nav-mobile-analytics">
+        <i data-lucide="bar-chart-3"></i>
+        <span>Phân Tích</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== MODAL 1: CHẤM CÔNG NGÀY ==================== -->
+  <div id="dayEditorModal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="modalDayTitle">
+    <div class="modal-sheet">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <h3 id="modalDayTitle" class="modal-title">Chấm công Ngày</h3>
+          <p class="modal-sub">Chọn mẫu ca nhanh hoặc nhập giờ chi tiết</p>
+        </div>
+        <button type="button" id="btnCloseDayModal" class="btn btn-icon btn-secondary" aria-label="Đóng">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <div>
+        <div class="preset-grid">
+          <button type="button" class="preset-btn" data-preset="day">
+            <span class="preset-name">☀️ Ca Ngày</span>
+            <span class="preset-desc">8h · 100%</span>
+          </button>
+          <button type="button" class="preset-btn" data-preset="night">
+            <span class="preset-name">🌙 Ca Đêm</span>
+            <span class="preset-desc">2h N + 6h Đ</span>
+          </button>
+          <button type="button" class="preset-btn" data-preset="sunday_day">
+            <span class="preset-name">📅 CN Ngày</span>
+            <span class="preset-desc">8h · 200%</span>
+          </button>
+          <button type="button" class="preset-btn" data-preset="sunday_night">
+            <span class="preset-name">🌌 CN Đêm</span>
+            <span class="preset-desc">8h · 250%</span>
+          </button>
+          <button type="button" class="preset-btn" data-preset="holiday_paid">
+            <span class="preset-name">🎉 Nghỉ Lễ</span>
+            <span class="preset-desc">8h · 100%</span>
+          </button>
+          <button type="button" class="preset-btn" data-preset="holiday_work">
+            <span class="preset-name">🔥 Làm Lễ</span>
+            <span class="preset-desc">8h · 300%</span>
+          </button>
+          <button type="button" class="preset-btn" data-preset="leave_paid">
+            <span class="preset-name">🌴 Nghỉ Phép</span>
+            <span class="preset-desc">8h phép</span>
+          </button>
+          <button type="button" class="preset-btn" data-preset="off">
+            <span class="preset-name">⛔ Nghỉ</span>
+            <span class="preset-desc">0 giờ</span>
+          </button>
+        </div>
+
+        <!-- Quick OT Chips -->
+        <div class="quick-ot-row">
+          <span class="quick-ot-label">Thêm nhanh OT:</span>
+          <button type="button" class="quick-ot-chip" data-quick-ot="otDay:1">+1h OT Ngày</button>
+          <button type="button" class="quick-ot-chip" data-quick-ot="otDay:2">+2h OT Ngày</button>
+          <button type="button" class="quick-ot-chip" data-quick-ot="otDay:4">+4h OT Ngày</button>
+          <button type="button" class="quick-ot-chip" data-quick-ot="otNight:2">+2h OT Đêm</button>
+        </div>
+
+        <div class="flex-between mt-4" style="margin-bottom:8px;">
+          <span class="text-xs font-bold text-muted" style="text-transform:uppercase;letter-spacing:0.04em;">Chi tiết giờ</span>
+          <span class="text-xs font-bold tabular">
+            <span id="modalTotalHoursBadge" class="text-brand">Tổng: 0.0h</span>
+            <span class="text-muted"> · </span>
+            <span id="modalEstMoneyBadge" class="text-emerald">0 ₫</span>
+          </span>
+        </div>
+
+        <div class="modal-hours-grid">
+          <div class="field">
+            <label class="field-label" for="m_regDay">Ngày (100%)</label>
+            <input type="number" id="m_regDay" step="0.5" min="0" inputmode="decimal" class="input input-num modal-hour-input" />
+          </div>
+          <div class="field">
+            <label class="field-label text-night" for="m_regNight">Đêm (130%)</label>
+            <input type="number" id="m_regNight" step="0.5" min="0" inputmode="decimal" class="input input-num modal-hour-input" />
+          </div>
+          <div class="field">
+            <label class="field-label text-amber" for="m_otDay">OT Ngày (150%)</label>
+            <input type="number" id="m_otDay" step="0.5" min="0" inputmode="decimal" class="input input-num modal-hour-input" />
+          </div>
+          <div class="field">
+            <label class="field-label text-rose" for="m_otNight">OT Đêm (200%)</label>
+            <input type="number" id="m_otNight" step="0.5" min="0" inputmode="decimal" class="input input-num modal-hour-input" />
+          </div>
+        </div>
+
+        <details id="extendedHoursDetails" class="mt-3">
+          <summary class="text-xs font-bold text-brand" style="cursor:pointer;padding:6px 0;user-select:none;">+ Mở rộng: Giờ CN, Lễ, Phép, Nghỉ hưởng 70%</summary>
+          <div class="modal-hours-grid mt-2">
+            <div class="field"><label class="field-label" for="m_sunDay">Làm CN (200%)</label><input type="number" id="m_sunDay" step="0.5" min="0" inputmode="decimal" class="input input-num modal-hour-input" /></div>
+            <div class="field"><label class="field-label" for="m_sunNight">Đêm CN (250%)</label><input type="number" id="m_sunNight" step="0.5" min="0" inputmode="decimal" class="input input-num modal-hour-input" /></div>
+            <div class="field"><label class="field-label" for="m_sunOtDay">OT CN (200%)</label><input type="number" id="m_sunOtDay" step="0.5" min="0" inputmode="decimal" class="input input-num modal-hour-input" /></div>
+            <div class="field"><label class="field-label" for="m_sunOtNight">OT Đêm CN (270%)</label><input type="number" id="m_sunOtNight" step="0.5" min="0" inputmode="decimal" class="input input-num modal-hour-input" /></div>
+            <div class="field"><label class="field-label" for="m_holDay">Ngày lễ (300%)</label><input type="number" id="m_holDay" step="0.5" min="0" inputmode="decimal" class="input input-num modal-hour-input" /></div>
+            <div class="field"><label class="field-label" for="m_holNight">Đêm lễ (330%)</label><input type="number" id="m_holNight" step="0.5" min="0" inputmode="decimal" class="input input-num modal-hour-input" /></div>
+            <div class="field"><label class="field-label" for="m_paidHoliday">Lễ hưởng lương (100%)</label><input type="number" id="m_paidHoliday" step="0.5" min="0" inputmode="decimal" class="input input-num modal-hour-input" /></div>
+            <div class="field"><label class="field-label" for="m_paidLeave">Phép có lương (100%)</label><input type="number" id="m_paidLeave" step="0.5" min="0" inputmode="decimal" class="input input-num modal-hour-input" /></div>
+            <div class="field"><label class="field-label" for="m_personalPaidLeave">Việc riêng có lương</label><input type="number" id="m_personalPaidLeave" step="0.5" min="0" inputmode="decimal" class="input input-num modal-hour-input" /></div>
+            <div class="field"><label class="field-label" for="m_leave70">Nghỉ hưởng 70%</label><input type="number" id="m_leave70" step="0.5" min="0" inputmode="decimal" class="input input-num modal-hour-input" /></div>
+          </div>
+        </details>
+
+        <div class="field mt-3">
+          <label class="field-label" for="m_note">Ghi chú (Tùy chọn)</label>
+          <input type="text" id="m_note" class="input" placeholder="VD: Tăng ca chuyền 2, đổi ca..." />
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" id="btnClearDay" class="btn btn-sm btn-danger-ghost">Xóa ngày</button>
+          <div class="modal-footer-right">
+            <button type="button" id="btnCancelDay" class="btn btn-secondary">Hủy</button>
+            <button type="button" id="btnSaveDay" class="btn btn-primary">Lưu Ngày Này</button>
+          </div>
         </div>
       </div>
-    </section>
+    </div>
+  </div>
 
-    <!-- TAB 3 -->
-    <section id="tab-payslip" class="hidden space-y-4">
-      <div class="flex justify-between items-center bg-white dark:bg-slate-900 p-4 rounded-2xl no-print shadow-sm">
-        <div><h2 class="text-sm sm:text-base font-bold">Mẫu Phiếu Lương</h2></div>
-        <button onclick="window.print()" class="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs sm:text-sm font-bold flex items-center gap-2"><i data-lucide="printer" class="w-4 h-4"></i> In / PDF</button>
+  <!-- ==================== MODAL 2: THÊM NHÂN SỰ ==================== -->
+  <div id="addEmployeeModal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="addEmpModalTitle">
+    <div class="modal-sheet modal-sheet-sm">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <h3 id="addEmpModalTitle" class="modal-title">Thêm Nhân Sự Mới</h3>
+          <p class="modal-sub">Tạo hồ sơ lưu trực tiếp lên Firebase</p>
+        </div>
+        <button type="button" id="btnCloseAddEmp" class="btn btn-icon btn-secondary" aria-label="Đóng">
+          <i data-lucide="x"></i>
+        </button>
       </div>
-      <div id="printable-payslip" class="bg-white text-black max-w-xl mx-auto p-4 sm:p-6 rounded-xl border border-slate-300 overflow-x-auto no-scrollbar">
-        <table class="w-full border-collapse border border-black text-[10px] sm:text-xs min-w-[400px]">
-          <thead>
-            <tr><th colspan="4" class="border border-black py-1.5 text-center font-bold text-sm">CÔNG TY</th></tr>
-            <tr><td class="border border-black px-2 py-1 font-bold">Tên</td><td colspan="3" id="ps-empName" class="border border-black px-2 py-1 text-center font-bold"></td></tr>
-            <tr><td class="border border-black px-2 py-1 font-bold">Mã</td><td colspan="3" id="ps-empId" class="border border-black px-2 py-1 text-center font-bold"></td></tr>
-            <tr><td colspan="4" id="ps-monthTitle" class="border border-black py-1.5 text-center font-bold text-xs sm:text-sm"></td></tr>
-            <tr class="bg-orange-200/80"><td class="border border-black px-2 py-1 font-bold text-center">Lương cơ bản</td><td id="ps-baseSalary" class="border border-black px-2 py-1 font-bold text-center"></td><td class="border border-black px-2 py-1 font-bold text-center bg-white">Giờ công chuẩn</td><td id="ps-standardHours" class="border border-black px-2 py-1 font-bold text-right bg-white"></td></tr>
-          </thead>
-          <tbody id="ps-tableBody"></tbody>
-        </table>
-      </div>
-    </section>
 
-    <!-- TAB 4 -->
-    <section id="tab-analytics" class="hidden space-y-4 sm:space-y-6">
-      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
-        <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl shadow-sm"><h3 class="text-sm sm:text-base font-bold mb-4">Cơ Cấu Thu Nhập</h3><div class="h-56 sm:h-64 relative"><canvas id="incomePieChart"></canvas></div></div>
-        <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl space-y-4 shadow-sm">
-          <h3 class="text-sm sm:text-base font-bold">Mục Tiêu Thu Nhập</h3>
-          <input type="number" id="targetNetInput" value="15000000" step="500000" oninput="updateGoalPlanner()" class="w-full h-12 px-4 text-lg font-extrabold text-indigo-600 rounded-xl border dark:bg-slate-800 outline-none focus:ring-2 focus:ring-indigo-500" />
-          <div id="goalResultBox" class="p-4 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-xs sm:text-sm space-y-2"></div>
+      <form id="addEmployeeForm" novalidate>
+        <div class="field">
+          <label class="field-label" for="newEmpIdInput">Mã Nhân Viên (VD: LK0254)</label>
+          <input type="text" id="newEmpIdInput" class="input" placeholder="Nhập mã nhân viên..." autocomplete="off" required />
+          <span class="field-hint">Tự động viết hoa, không dùng ký tự . # $ / [ ]</span>
+        </div>
+
+        <div class="field mt-3">
+          <label class="field-label" for="newEmpNameInput">Họ và Tên</label>
+          <input type="text" id="newEmpNameInput" class="input" placeholder="VD: Nguyễn Văn A" autocomplete="off" required />
+        </div>
+
+        <div id="addEmpError" class="text-xs text-rose font-bold mt-2 hidden"></div>
+
+        <div class="modal-footer">
+          <span></span>
+          <div class="modal-footer-right">
+            <button type="button" id="btnCancelAddEmp" class="btn btn-secondary">Hủy</button>
+            <button type="submit" class="btn btn-primary">Tạo Nhân Sự</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 3: XÁC NHẬN HÀNH ĐỘNG ==================== -->
+  <div id="confirmModal" class="modal-backdrop hidden no-print" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal-sheet modal-sheet-sm">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <h3 id="confirmTitle" class="modal-title">Xác nhận</h3>
+        </div>
+        <button type="button" id="btnCloseConfirm" class="btn btn-icon btn-secondary" aria-label="Đóng">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <p id="confirmMessage" class="text-xs" style="font-size:13.5px;color:var(--text-secondary);line-height:1.55;"></p>
+      <div class="modal-footer">
+        <span></span>
+        <div class="modal-footer-right">
+          <button type="button" id="btnConfirmCancel" class="btn btn-secondary">Hủy</button>
+          <button type="button" id="btnConfirmOk" class="btn btn-primary">Tiếp tục</button>
         </div>
       </div>
-    </section>
-  </main>
+    </div>
+  </div>
 
-  <script>
-    // ----------------------------------------------------
-    // 1. FIREBASE
-    // ----------------------------------------------------
-    const firebaseConfig = {
-      apiKey: "AIzaSyCG3yTbJ9Yn2wE0dCFAl9RS0NfuarNkziU",
-      authDomain: "dobest-salary.firebaseapp.com",
-      databaseURL: "https://dobest-salary-default-rtdb.asia-southeast1.firebasedatabase.app",
-      projectId: "dobest-salary",
-      storageBucket: "dobest-salary.firebasestorage.app",
-      messagingSenderId: "948662571594",
-      appId: "1:948662571594:web:2e6f74cf3368f0dd718cb3"
-    };
+  <!-- Toast Notification Stack -->
+  <div id="toastStack" class="toast-stack no-print" aria-live="polite" aria-atomic="true"></div>
 
-    if (!firebase.apps.length) { firebase.initializeApp(firebaseConfig); }
-    const database = firebase.database();
-    let cloudSaveTimeout = null;
-    let empListSaveTimeout = null;
-    let isInitialLoad = true;
-    let dataReady = false;   // chỉ cho phép lưu khi đã tải xong dữ liệu của nhân viên hiện tại
-    let loadToken = 0;       // bỏ qua kết quả tải cũ khi đổi nhân viên nhanh
-
-    // ----------------------------------------------------
-    // 2. DATA MODEL
-    // ----------------------------------------------------
-    function getTodayMonthKey() {
-      const now = new Date();
-      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    }
-
-    // Giờ chuẩn = (số ngày trong tháng - số Chủ nhật) * 8
-    function getStandardHoursForMonth(monthStr) {
-      const [yr, mo] = (monthStr || '').split('-').map(Number);
-      if (!yr || !mo) return 208;
-      const daysInMonth = new Date(yr, mo, 0).getDate();
-      let workDays = 0;
-      for (let d = 1; d <= daysInMonth; d++) {
-        if (new Date(yr, mo - 1, d).getDay() !== 0) workDays++;
-      }
-      return workDays * 8;
-    }
-
-    let currentEmpId = localStorage.getItem('DOBEST_CURRENT_EMP') || 'DB0351';
-    let employeesList = {};
-    let state = { currentMonth: getTodayMonthKey(), monthsData: {} };
-    let pieChartInstance = null;
-    let selectedCalendarDay = null;
-    let modalMarkedOff = false;
-
-    const OFFICIAL_ITEMS = [
-      { key: 'regDay', label: 'Giờ hành chính ngày 8h-17h và 20h-22h: 100%', mult: 1.0 },
-      { key: 'regNight', label: 'Giờ hành chính ca đêm 22h-5h : 130%', mult: 1.3 },
-      { key: 'otDay', label: 'Tăng ca ngày : 150%', mult: 1.5 },
-      { key: 'otNight', label: 'Tăng ca đêm : 200%', mult: 2.0 },
-      { key: 'sunDay', label: 'Giờ làm ngày chủ nhật 200%', mult: 2.0 },
-      { key: 'sunOtDay', label: 'Tăng ca ngày CN: 200%', mult: 2.0 },
-      { key: 'sunNight', label: 'Giờ làm đêm chủ nhật 250%', mult: 2.5 },
-      { key: 'sunOtNight', label: 'Tăng ca đêm CN: 270%', mult: 2.7 },
-      { key: 'holDay', label: 'Ngày lễ 300%', mult: 3.0 },
-      { key: 'holNight', label: 'Đêm lễ 330%', mult: 3.3 },
-      { key: 'leave70', label: 'Nghỉ hưởng 20% và 70%', mult: 0.7 },
-      { key: 'paidHoliday', label: 'Ngày lễ hưởng lương', mult: 1.0 },
-      { key: 'paidLeave', label: 'Nghỉ phép có lương', mult: 1.0 },
-      { key: 'personalPaidLeave', label: 'Nghỉ việc riêng có lương', mult: 1.0 }
-    ];
-    const CALENDAR_HOUR_KEYS = OFFICIAL_ITEMS.map(i => i.key);
-    const PROBATION_ITEMS = OFFICIAL_ITEMS.map(i => ({
-      ...i,
-      key: 'prob_' + i.key,
-      mult: i.key === 'leave70' ? 0.2 : i.mult * 0.85
-    }));
-    // Các khoản được tính là OT/CN/Lễ (dùng cho KPI và biểu đồ)
-    const OT_KEYS = ['otDay', 'otNight', 'sunDay', 'sunOtDay', 'sunNight', 'sunOtNight', 'holDay', 'holNight'];
-
-    const ALLOWANCE_ITEMS = [
-      { key: 'responsibility', label: 'Trách nhiệm', defaultVal: 0, fixed: true },
-      { key: 'phone', label: 'Điện thoại', defaultVal: 400000, fixed: true },
-      { key: 'kpi', label: 'Thưởng hiệu suất & KPI', defaultVal: 500000, fixed: true },
-      { key: 'uniform', label: 'Đồng phục', defaultVal: 0, fixed: false },
-      { key: 'living', label: 'Sinh hoạt', defaultVal: 0, fixed: false },
-      { key: 'backpay', label: 'Bù lương tháng trước', defaultVal: 0, fixed: false },
-      { key: 'gas', label: 'Xăng xe', defaultVal: 500000, fixed: true },
-      { key: 'attendance', label: 'Chuyên cần', defaultVal: 600000, fixed: true },
-      { key: 'housing', label: 'Nhà ở', defaultVal: 500000, fixed: true },
-      { key: 'food', label: 'Tiền ăn', defaultVal: 0, fixed: false },
-      { key: 'bonus', label: 'Thưởng + CP C. Tác', defaultVal: 0, highlight: true, fixed: false },
-      { key: 'seniority', label: 'Thâm niên', defaultVal: 0, fixed: true }
-    ];
-
-    // Ưu tiên tháng gần nhất TRƯỚC tháng đích; nếu không có thì lấy tháng SỚM nhất sau đó
-    function getLatestPreviousMonth(targetMonth) {
-      const allKeys = Object.keys(state.monthsData || {}).sort();
-      const prevKeys = allKeys.filter(k => k < targetMonth);
-      if (prevKeys.length > 0) return state.monthsData[prevKeys[prevKeys.length - 1]];
-      const nextKeys = allKeys.filter(k => k > targetMonth);
-      if (nextKeys.length > 0) return state.monthsData[nextKeys[0]];
-      return null;
-    }
-
-    function createSmartMonthRecord(monthStr, name = 'Phạm Ngọc Hải 范玉海', id = 'DB0351') {
-      const prev = getLatestPreviousMonth(monthStr);
-      const o = {}, p = {}, a = {};
-      OFFICIAL_ITEMS.forEach(i => o[i.key] = 0);
-      PROBATION_ITEMS.forEach(i => p[i.key] = 0);
-      ALLOWANCE_ITEMS.forEach(i => {
-        if (i.fixed && prev && prev.allowances && prev.allowances[i.key] !== undefined) {
-          a[i.key] = prev.allowances[i.key];
-        } else {
-          a[i.key] = i.fixed ? i.defaultVal : 0;
-        }
-      });
-
-      return {
-        empName: (prev && prev.empName) || name,
-        empId: id,
-        baseSalary: (prev && prev.baseSalary) || 6000000,
-        standardHours: getStandardHoursForMonth(monthStr),
-        bhxhRate: (prev && prev.bhxhRate !== undefined) ? prev.bhxhRate : 10.5,
-        taxAmount: 0,
-        penaltyAmount: 0,
-        remainingLeave: (prev && prev.remainingLeave !== undefined) ? prev.remainingLeave : 0,
-        officialHours: o,
-        probationHours: p,
-        allowances: a,
-        calendarDays: {}
-      };
-    }
-
-    function ensureMonthIntegrity(rec, monthStr) {
-      rec.officialHours = rec.officialHours || {};
-      rec.probationHours = rec.probationHours || {};
-      rec.allowances = rec.allowances || {};
-      rec.calendarDays = rec.calendarDays || {};
-      if (rec.baseSalary === undefined) rec.baseSalary = 6000000;
-      if (!rec.standardHours || rec.standardHours <= 0) rec.standardHours = getStandardHoursForMonth(monthStr);
-      OFFICIAL_ITEMS.forEach(i => { if (rec.officialHours[i.key] === undefined) rec.officialHours[i.key] = 0; });
-      PROBATION_ITEMS.forEach(i => { if (rec.probationHours[i.key] === undefined) rec.probationHours[i.key] = 0; });
-      ALLOWANCE_ITEMS.forEach(i => { if (rec.allowances[i.key] === undefined) rec.allowances[i.key] = 0; });
-      return rec;
-    }
-
-    // Định dạng số thống nhất kiểu Việt Nam (dấu chấm)
-    function fmtNum(n) { return Math.round(n || 0).toLocaleString('vi-VN'); }
-    function fmtVND(n) { return fmtNum(n) + ' ₫'; }
-
-    function showSync(status) {
-      const icons = {
-        loading: '<i data-lucide="refresh-cw" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-500 animate-spin"></i>',
-        success: '<i data-lucide="cloud" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-500"></i>',
-        error: '<i data-lucide="cloud-off" class="w-3.5 h-3.5 sm:w-4 sm:h-4 text-rose-500"></i>'
-      };
-      const texts = { loading: 'Đang lưu...', success: 'Đã lưu mây', error: 'Lỗi kết nối/lưu' };
-      document.getElementById('syncStatusIcon').innerHTML = icons[status];
-      document.getElementById('syncStatusIcon_m').innerHTML = icons[status];
-      document.getElementById('syncStatusText').textContent = texts[status];
-      lucide.createIcons();
-    }
-
-    function shortName(full) {
-      const parts = (full || '').trim().split(/\s+/);
-      return parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1]}` : (parts[0] || '');
-    }
-
-    // ----------------------------------------------------
-    // 3. INIT & MULTI-USER
-    // ----------------------------------------------------
-    function initApp() {
-      lucide.createIcons();
-      buildInputTables();
-      const savedMonth = localStorage.getItem('DOBEST_CURRENT_MONTH') || getTodayMonthKey();
-      state.currentMonth = savedMonth;
-      document.getElementById('monthPicker').value = state.currentMonth;
-
-      document.getElementById('monthPicker').addEventListener('change', (e) => {
-        if (!e.target.value || !dataReady) { e.target.value = state.currentMonth; return; }
-        flushCloudSave();
-        state.currentMonth = e.target.value;
-        localStorage.setItem('DOBEST_CURRENT_MONTH', state.currentMonth);
-        if (!state.monthsData[state.currentMonth]) {
-          state.monthsData[state.currentMonth] = createSmartMonthRecord(state.currentMonth, employeesList[currentEmpId], currentEmpId);
-        } else {
-          ensureMonthIntegrity(state.monthsData[state.currentMonth], state.currentMonth);
-        }
-        loadMonthToUI();
-        saveAndCalc(true);
-      });
-
-      showSync('loading');
-      database.ref('employees').on('value', snap => {
-        // Đang có thay đổi tên chưa lưu thì bỏ qua snapshot để tránh bị ghi đè khi gõ
-        if (empListSaveTimeout) return;
-        if (snap.exists()) {
-          employeesList = snap.val() || {};
-        } else {
-          employeesList = { 'DB0351': 'Phạm Ngọc Hải 范玉海' };
-          database.ref('employees').set(employeesList);
-        }
-        if (!employeesList[currentEmpId]) {
-          currentEmpId = Object.keys(employeesList)[0];
-          localStorage.setItem('DOBEST_CURRENT_EMP', currentEmpId);
-        }
-        renderEmpDropdown();
-        if (isInitialLoad) {
-          isInitialLoad = false;
-          loadEmployeeData(currentEmpId);
-        }
-      }, () => showSync('error'));
-    }
-
-    function renderEmpDropdown() {
-      const sel = document.getElementById('empSelector');
-      sel.innerHTML = Object.keys(employeesList).map(id =>
-        `<option value="${id}">${id} - ${shortName(employeesList[id])}</option>`
-      ).join('');
-      sel.value = currentEmpId;
-    }
-
-    // Chỉ đổi chữ của option đang chọn (không dựng lại select -> không mất focus)
-    function updateCurrentEmpOptionLabel() {
-      const sel = document.getElementById('empSelector');
-      const opt = Array.from(sel.options).find(o => o.value === currentEmpId);
-      if (opt) opt.textContent = `${currentEmpId} - ${shortName(employeesList[currentEmpId])}`;
-    }
-
-    function addNewEmployee() {
-      const empId = prompt("Nhập Mã Nhân Viên mới (VD: LK0254):");
-      if (!empId || empId.trim() === '') return;
-      // Firebase không cho phép . # $ / [ ] trong key
-      const safeId = empId.trim().toUpperCase().replace(/[.#$\/\[\]\s]/g, '');
-      if (!safeId) { alert('Mã nhân viên không hợp lệ.'); return; }
-      if (employeesList[safeId]) { alert('Mã nhân viên đã tồn tại.'); return; }
-      const empName = prompt("Nhập Họ Tên Nhân Viên mới:");
-      if (!empName || empName.trim() === '') return;
-
-      flushCloudSave();
-      employeesList[safeId] = empName.trim();
-      database.ref('employees').set(employeesList);
-      renderEmpDropdown();
-      switchEmployee(safeId);
-    }
-
-    function switchEmployee(id) {
-      flushCloudSave();
-      currentEmpId = id;
-      localStorage.setItem('DOBEST_CURRENT_EMP', currentEmpId);
-      document.getElementById('empSelector').value = currentEmpId;
-      loadEmployeeData(currentEmpId);
-    }
-
-    function loadEmployeeData(id) {
-      showSync('loading');
-      dataReady = false; // khóa lưu cho tới khi tải xong
-      const myToken = ++loadToken;
-      const activeMonth = document.getElementById('monthPicker').value || getTodayMonthKey();
-      database.ref('users/' + id + '/salaryState').once('value').then((snapshot) => {
-        if (myToken !== loadToken) return; // kết quả cũ -> bỏ qua
-        const cloudData = snapshot.val();
-        state = { currentMonth: activeMonth, monthsData: (cloudData && cloudData.monthsData) || {} };
-        let isNewMonth = false;
-        if (!state.monthsData[state.currentMonth]) {
-          state.monthsData[state.currentMonth] = createSmartMonthRecord(state.currentMonth, employeesList[id], id);
-          isNewMonth = true;
-        } else {
-          ensureMonthIntegrity(state.monthsData[state.currentMonth], state.currentMonth);
-        }
-        dataReady = true;
-        showSync('success');
-        loadMonthToUI();
-        saveAndCalc(isNewMonth);
-      }).catch(() => { if (myToken === loadToken) showSync('error'); });
-    }
-
-    function flushCloudSave() {
-      if (cloudSaveTimeout) {
-        clearTimeout(cloudSaveTimeout);
-        cloudSaveTimeout = null;
-        if (dataReady) database.ref('users/' + currentEmpId + '/salaryState').set(state);
-      }
-      if (empListSaveTimeout) {
-        clearTimeout(empListSaveTimeout);
-        empListSaveTimeout = null;
-        database.ref('employees').set(employeesList);
-      }
-    }
-
-    function syncToCloud() {
-      if (!dataReady) return;
-      clearTimeout(cloudSaveTimeout);
-      showSync('loading');
-      const empAtSchedule = currentEmpId;
-      cloudSaveTimeout = setTimeout(() => {
-        cloudSaveTimeout = null;
-        if (!dataReady || empAtSchedule !== currentEmpId) return;
-        database.ref('users/' + currentEmpId + '/salaryState').set(state)
-          .then(() => showSync('success')).catch(() => showSync('error'));
-      }, 800);
-    }
-
-    function autoResetStandardHours() {
-      if (!dataReady) return;
-      document.getElementById('standardHours').value = getStandardHoursForMonth(state.currentMonth);
-      saveAndCalc(true);
-    }
-
-    // ----------------------------------------------------
-    // 4. CORE
-    // ----------------------------------------------------
-    function buildInputTables() {
-      const offBody = document.getElementById('officialHoursBody');
-      offBody.innerHTML = OFFICIAL_ITEMS.map(item => `<tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition"><td class="py-2.5 pr-2 font-medium">${item.label}</td><td id="unit-${item.key}" class="py-2.5 px-2 text-right text-[11px] sm:text-xs text-slate-500 font-mono">0</td><td class="py-1 px-1 text-right"><input type="number" step="0.5" min="0" id="input-${item.key}" oninput="onHourInput('official', '${item.key}', this.value)" class="w-16 sm:w-20 px-2 py-1.5 text-right font-bold rounded-lg border dark:border-slate-700 dark:bg-slate-800 outline-none focus:ring-1 focus:ring-blue-500" /></td><td id="total-${item.key}" class="py-2.5 pl-2 text-right font-bold truncate">0 ₫</td></tr>`).join('');
-      const probBody = document.getElementById('probationHoursBody');
-      probBody.innerHTML = PROBATION_ITEMS.map(item => `<tr class="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition"><td class="py-2.5 pr-2 font-medium">${item.label}</td><td id="unit-${item.key}" class="py-2.5 px-2 text-right text-[11px] sm:text-xs text-slate-500 font-mono">0</td><td class="py-1 px-1 text-right"><input type="number" step="0.5" min="0" id="input-${item.key}" oninput="onHourInput('probation', '${item.key}', this.value)" class="w-16 sm:w-20 px-2 py-1.5 text-right font-bold rounded-lg border dark:border-slate-700 dark:bg-slate-800 outline-none focus:ring-1 focus:ring-amber-500" /></td><td id="total-${item.key}" class="py-2.5 pl-2 text-right font-bold truncate">0 ₫</td></tr>`).join('');
-      const allowBody = document.getElementById('allowancesBody');
-      allowBody.innerHTML = ALLOWANCE_ITEMS.map(item => `<div class="flex items-center justify-between py-1.5 border-b last:border-none border-slate-100 dark:border-slate-800"><label class="text-xs sm:text-sm font-medium ${item.highlight ? 'text-orange-600 font-bold' : ''}">${item.label}</label><input type="number" step="10000" id="allow-${item.key}" oninput="onAllowanceInput('${item.key}', this.value)" class="w-28 sm:w-36 px-2.5 py-1.5 text-right font-bold text-xs sm:text-sm rounded-lg border dark:border-slate-700 dark:bg-slate-800 outline-none focus:ring-1 focus:ring-emerald-500" /></div>`).join('');
-    }
-
-    function loadMonthToUI() {
-      const rec = ensureMonthIntegrity(state.monthsData[state.currentMonth], state.currentMonth);
-      document.getElementById('monthPicker').value = state.currentMonth;
-      document.getElementById('autoStdHint').textContent = getStandardHoursForMonth(state.currentMonth);
-      document.getElementById('empName').value = rec.empName || '';
-      document.getElementById('empId').value = rec.empId || currentEmpId;
-      document.getElementById('baseSalary').value = rec.baseSalary ?? 6000000;
-      document.getElementById('standardHours').value = rec.standardHours;
-      document.getElementById('bhxhRate').value = rec.bhxhRate ?? 10.5;
-      document.getElementById('taxAmount').value = rec.taxAmount ?? 0;
-      document.getElementById('penaltyAmount').value = rec.penaltyAmount ?? 0;
-      document.getElementById('remainingLeave').value = rec.remainingLeave ?? 0;
-
-      OFFICIAL_ITEMS.forEach(item => { const el = document.getElementById(`input-${item.key}`); if (el) el.value = rec.officialHours[item.key] ?? 0; });
-      PROBATION_ITEMS.forEach(item => { const el = document.getElementById(`input-${item.key}`); if (el) el.value = rec.probationHours[item.key] ?? 0; });
-      ALLOWANCE_ITEMS.forEach(item => { const el = document.getElementById(`allow-${item.key}`); if (el) el.value = rec.allowances[item.key] ?? 0; });
-      renderCalendar();
-    }
-
-    function onHourInput(group, key, val) {
-      if (!dataReady) return;
-      const rec = state.monthsData[state.currentMonth];
-      const v = Math.max(0, parseFloat(val) || 0);
-      if (group === 'official') rec.officialHours[key] = v;
-      else rec.probationHours[key] = v;
-      saveAndCalc(true);
-    }
-    function onAllowanceInput(key, val) {
-      if (!dataReady) return;
-      state.monthsData[state.currentMonth].allowances[key] = parseFloat(val) || 0;
-      saveAndCalc(true);
-    }
-
-    function calculateMonth(rec) {
-      const stdHrs = rec.standardHours > 0 ? rec.standardHours : getStandardHoursForMonth(state.currentMonth);
-      const exactHourly = (rec.baseSalary || 0) / stdHrs;
-
-      let officialExactSum = 0, otHours = 0, otMoneyExact = 0;
-      const officialBreakdown = OFFICIAL_ITEMS.map(item => {
-        const hrs = rec.officialHours[item.key] || 0;
-        const unitPrice = exactHourly * item.mult;
-        const lineExact = hrs * unitPrice;
-        officialExactSum += lineExact;
-        if (OT_KEYS.includes(item.key)) { otHours += hrs; otMoneyExact += lineExact; }
-        return { ...item, hrs, unitRounded: Math.round(unitPrice), lineRounded: Math.round(lineExact) };
-      });
-
-      let probationExactSum = 0;
-      const probationBreakdown = PROBATION_ITEMS.map(item => {
-        const hrs = rec.probationHours[item.key] || 0;
-        const unitPrice = exactHourly * item.mult;
-        const lineExact = hrs * unitPrice;
-        probationExactSum += lineExact;
-        const baseKey = item.key.replace('prob_', '');
-        if (OT_KEYS.includes(baseKey)) { otHours += hrs; otMoneyExact += lineExact; }
-        return { ...item, hrs, unitRounded: Math.round(unitPrice), lineRounded: Math.round(lineExact) };
-      });
-
-      let allowanceSum = 0;
-      ALLOWANCE_ITEMS.forEach(item => allowanceSum += (rec.allowances[item.key] || 0));
-
-      const workingSalaryRounded = Math.round(officialExactSum + probationExactSum);
-      const grossRounded = Math.round(officialExactSum + probationExactSum + allowanceSum);
-      const bhxhRounded = Math.round(((rec.baseSalary || 0) * (rec.bhxhRate || 0)) / 100);
-      const totalDeductions = bhxhRounded + (rec.taxAmount || 0) + (rec.penaltyAmount || 0);
-      const netRounded = grossRounded - totalDeductions;
-
-      return {
-        exactHourly, officialBreakdown, probationBreakdown,
-        officialRounded: Math.round(officialExactSum), probationRounded: Math.round(probationExactSum),
-        workingSalaryRounded, allowanceSum, grossRounded, bhxhRounded, totalDeductions, netRounded,
-        otHours, otMoneyRounded: Math.round(otMoneyExact)
-      };
-    }
-
-    function saveAndCalc(triggerCloud = true) {
-      if (!dataReady) return;
-      const rec = state.monthsData[state.currentMonth];
-      if (!rec) return;
-
-      const newName = document.getElementById('empName').value;
-      if (newName !== rec.empName) {
-        rec.empName = newName;
-        employeesList[currentEmpId] = newName;
-        updateCurrentEmpOptionLabel();
-        if (triggerCloud) {
-          clearTimeout(empListSaveTimeout);
-          empListSaveTimeout = setTimeout(() => {
-            empListSaveTimeout = null;
-            database.ref('employees').set(employeesList);
-          }, 800);
-        }
-      }
-      rec.baseSalary = Math.max(0, parseFloat(document.getElementById('baseSalary').value) || 0);
-      rec.standardHours = parseFloat(document.getElementById('standardHours').value) || getStandardHoursForMonth(state.currentMonth);
-      rec.bhxhRate = parseFloat(document.getElementById('bhxhRate').value) || 0;
-      rec.taxAmount = parseFloat(document.getElementById('taxAmount').value) || 0;
-      rec.penaltyAmount = parseFloat(document.getElementById('penaltyAmount').value) || 0;
-      rec.remainingLeave = parseFloat(document.getElementById('remainingLeave').value) || 0;
-
-      if (triggerCloud) syncToCloud();
-      const res = calculateMonth(rec);
-
-      res.officialBreakdown.forEach(b => {
-        document.getElementById(`unit-${b.key}`).textContent = fmtNum(b.unitRounded);
-        document.getElementById(`total-${b.key}`).textContent = b.hrs > 0 ? fmtVND(b.lineRounded) : '-';
-      });
-      res.probationBreakdown.forEach(b => {
-        document.getElementById(`unit-${b.key}`).textContent = fmtNum(b.unitRounded);
-        document.getElementById(`total-${b.key}`).textContent = b.hrs > 0 ? fmtVND(b.lineRounded) : '-';
-      });
-
-      document.getElementById('officialSubtotalBadge').textContent = fmtVND(res.officialRounded);
-      document.getElementById('probationSubtotalBadge').textContent = fmtVND(res.probationRounded);
-      document.getElementById('allowanceSubtotalBadge').textContent = fmtVND(res.allowanceSum);
-      document.getElementById('bhxhAmountDisplay').textContent = fmtVND(res.bhxhRounded);
-      document.getElementById('sumWorkingSalary').textContent = fmtVND(res.workingSalaryRounded);
-      document.getElementById('sumAllowances').textContent = fmtVND(res.allowanceSum);
-      document.getElementById('sumGrossSalary').textContent = fmtVND(res.grossRounded);
-      document.getElementById('sumDeductions').textContent = '- ' + fmtVND(res.totalDeductions);
-      document.getElementById('sumNetSalary').textContent = fmtVND(res.netRounded);
-
-      document.getElementById('kpi-net').textContent = fmtVND(res.netRounded);
-      document.getElementById('kpi-net-sub').textContent = `Đã trừ BHXH & Khấu trừ: ${fmtVND(res.totalDeductions)}`;
-      document.getElementById('kpi-gross').textContent = fmtVND(res.grossRounded);
-      document.getElementById('kpi-gross-sub').textContent = `Lương giờ công: ${fmtVND(res.workingSalaryRounded)}`;
-      document.getElementById('kpi-ot-hours').textContent = `${res.otHours.toFixed(1)} h`;
-      document.getElementById('kpi-ot-money').textContent = `OT/CN/Lễ: ${fmtVND(res.otMoneyRounded)}`;
-      document.getElementById('kpi-allowance').textContent = fmtVND(res.allowanceSum);
-      document.getElementById('kpi-leave-remain').textContent = `Phép tồn: ${rec.remainingLeave.toFixed(2)} ngày`;
-
-      renderPrintablePayslip(rec, res);
-      updateChartsAndAnalytics(rec, res);
-    }
-
-    function renderPrintablePayslip(rec, res) {
-      document.getElementById('ps-empName').textContent = rec.empName;
-      document.getElementById('ps-empId').textContent = rec.empId;
-      document.getElementById('ps-baseSalary').textContent = fmtNum(rec.baseSalary);
-      document.getElementById('ps-standardHours').textContent = rec.standardHours;
-      const [yr, mo] = state.currentMonth.split('-');
-      const lastDay = new Date(parseInt(yr), parseInt(mo), 0).getDate();
-      document.getElementById('ps-monthTitle').innerHTML = `PHIẾU LƯƠNG THÁNG ${parseInt(mo)}<br/><span class="text-xs font-semibold">(01/${mo}/${yr} - ${lastDay}/${mo}/${yr})</span>`;
-
-      const td = 'border border-black px-2 py-0.5';
-      let html = `<tr class="bg-slate-100 font-bold"><td class="border border-black px-2 py-1">Thử việc</td><td class="border border-black px-2 py-1 text-center">Giờ công</td><td class="border border-black px-2 py-1 text-center">Số tiền</td><td class="border border-black px-2 py-1 text-center">Thành Tiền</td></tr>`;
-      res.probationBreakdown.forEach(item => { html += `<tr><td class="${td}">${item.label}</td><td class="${td} text-right">${item.hrs > 0 ? item.hrs.toFixed(2) : '-'}</td><td class="${td} text-right">${fmtNum(item.unitRounded)}</td><td class="${td} text-right">${item.hrs > 0 ? fmtNum(item.lineRounded) : '-'}</td></tr>`; });
-      html += `<tr class="bg-slate-100 font-bold"><td class="border border-black px-2 py-1">Chính thức</td><td class="border border-black px-2 py-1 text-center">Giờ công</td><td class="border border-black px-2 py-1 text-center">Số tiền</td><td class="border border-black px-2 py-1 text-center">Thành Tiền</td></tr>`;
-      res.officialBreakdown.forEach(item => { html += `<tr><td class="${td}">${item.label}</td><td class="${td} text-right">${item.hrs > 0 ? item.hrs.toFixed(2) : (item.key === 'personalPaidLeave' ? '0' : '-')}</td><td class="${td} text-right">${fmtNum(item.unitRounded)}</td><td class="${td} text-right font-medium">${item.hrs > 0 ? fmtNum(item.lineRounded) : '-'}</td></tr>`; });
-      html += `<tr class="bg-slate-100 font-bold"><td class="border border-black px-2 py-1">Các khoản phụ cấp</td><td class="border border-black px-2 py-1"></td><td class="border border-black px-2 py-1"></td><td class="border border-black px-2 py-1 text-center">Thành Tiền</td></tr>`;
-      ALLOWANCE_ITEMS.forEach(a => { const val = rec.allowances[a.key] || 0; html += `<tr><td class="${td} ${a.highlight ? 'bg-orange-200/80 font-semibold' : ''}">${a.label}</td><td class="${td}"></td><td class="${td}"></td><td class="${td} text-right">${val > 0 ? fmtNum(val) : '-'}</td></tr>`; });
-      html += `<tr class="font-bold text-sm bg-slate-50"><td class="border border-black px-2 py-1 text-center">TỔNG LƯƠNG</td><td class="border border-black px-2 py-1"></td><td class="border border-black px-2 py-1"></td><td class="border border-black px-2 py-1 text-right">${fmtNum(res.grossRounded)}</td></tr>
-        <tr class="font-bold bg-slate-100"><td class="border border-black px-2 py-1 text-center">Các khoản giảm trừ</td><td class="border border-black px-2 py-1"></td><td class="border border-black px-2 py-1"></td><td class="border border-black px-2 py-1"></td></tr>
-        <tr><td class="${td}">Bảo hiểm xã hội ${rec.bhxhRate}%</td><td class="${td}"></td><td class="${td}"></td><td class="${td} text-right">${res.bhxhRounded > 0 ? fmtNum(res.bhxhRounded) : '-'}</td></tr>
-        <tr><td class="${td}">Thuế TNCN</td><td class="${td}"></td><td class="${td}"></td><td class="${td} text-right">${rec.taxAmount > 0 ? fmtNum(rec.taxAmount) : '-'}</td></tr>
-        <tr><td class="${td}">Phạt</td><td class="${td}"></td><td class="${td}"></td><td class="${td} text-right">${rec.penaltyAmount > 0 ? fmtNum(rec.penaltyAmount) : '-'}</td></tr>
-        <tr class="font-bold text-sm bg-emerald-50"><td class="border border-black px-2 py-1 text-center">THỰC LĨNH</td><td class="border border-black px-2 py-1"></td><td class="border border-black px-2 py-1"></td><td class="border border-black px-2 py-1 text-right">${fmtNum(res.netRounded)}</td></tr>
-        <tr><td class="${td} text-center font-semibold">Phép tồn</td><td class="${td}"></td><td class="${td}"></td><td class="${td} text-right font-semibold">${rec.remainingLeave.toFixed(2)}</td></tr>
-        <tr><td colspan="4" class="border border-black py-1 text-center italic font-bold">Xin vui lòng bảo mật!</td></tr>`;
-      document.getElementById('ps-tableBody').innerHTML = html;
-    }
-
-    // ----------------------------------------------------
-    // 5. CALENDAR
-    // ----------------------------------------------------
-    function getDayData(rec, d) {
-      const cd = rec.calendarDays || {};
-      return cd[d] || cd[String(d)] || null; // an toàn với null/mảng từ Firebase
-    }
-
-    function renderCalendar() {
-      const grid = document.getElementById('calendarGrid');
-      const [yr, mo] = state.currentMonth.split('-').map(Number);
-      const firstDay = new Date(yr, mo - 1, 1).getDay();
-      const daysInMonth = new Date(yr, mo, 0).getDate();
-      const rec = state.monthsData[state.currentMonth];
-      rec.calendarDays = rec.calendarDays || {};
-
-      let html = '';
-      for (let i = 0; i < firstDay; i++) html += `<div class="p-1 sm:p-2 rounded-xl bg-slate-100/50 dark:bg-slate-900/30"></div>`;
-
-      for (let d = 1; d <= daysInMonth; d++) {
-        const dow = new Date(yr, mo - 1, d).getDay();
-        const dData = getDayData(rec, d);
-        let badge = '', borderClass = 'border-slate-200 dark:border-slate-800';
-
-        if (dData && hasWorkHours(dData)) {
-          borderClass = (dData.regNight > 0 || dData.sunNight > 0 || dData.holNight > 0) ? 'border-indigo-400 bg-indigo-50/40 dark:bg-indigo-950/30' : 'border-blue-400 bg-blue-50/40 dark:bg-blue-950/30';
-          let summaryArr = [];
-          if (dData.regDay > 0) summaryArr.push(`${dData.regDay}h N`);
-          if (dData.regNight > 0) summaryArr.push(`<span class="text-indigo-600 dark:text-indigo-400 font-bold">${dData.regNight}h Đ</span>`);
-          if (dData.sunDay > 0) summaryArr.push(`${dData.sunDay}h CN`);
-          if (dData.sunNight > 0) summaryArr.push(`<span class="text-purple-600 dark:text-purple-400 font-bold">${dData.sunNight}h Đ-CN</span>`);
-          if (dData.holDay > 0 || dData.holNight > 0) summaryArr.push(`<span class="text-orange-600 font-bold">Làm Lễ</span>`);
-          if (dData.paidLeave > 0) summaryArr.push(`Phép`);
-          if (dData.paidHoliday > 0) summaryArr.push(`Nghỉ Lễ`);
-          if (dData.personalPaidLeave > 0) summaryArr.push(`Việc riêng`);
-          if (dData.leave70 > 0) summaryArr.push(`70%`);
-
-          let otTotal = (dData.otDay || 0) + (dData.otNight || 0) + (dData.sunOtDay || 0) + (dData.sunOtNight || 0);
-          let otBadge = otTotal > 0 ? `<div class="text-[9px] sm:text-[10px] font-bold text-amber-600 truncate">+${otTotal}h OT</div>` : '';
-          badge = `<div class="mt-0.5 sm:mt-1 text-[9px] sm:text-[10px] leading-[1.1] sm:leading-tight text-slate-700 dark:text-slate-300 truncate">${summaryArr.join(' + ') || 'Có'}${otBadge}</div>`;
-        } else if (dData && dData.off) {
-          borderClass = 'border-slate-400 bg-slate-100 dark:bg-slate-800/60';
-          badge = `<span class="text-[9px] sm:text-[10px] font-semibold text-slate-500">⛔ Nghỉ</span>`;
-        }
-        html += `<button onclick="openDayModal(${d})" class="p-1.5 sm:p-2 min-h-[60px] sm:min-h-[76px] rounded-xl border ${borderClass} hover:border-blue-500 transition flex flex-col justify-between text-left bg-white dark:bg-slate-900 shadow-sm overflow-hidden">
-            <div class="flex justify-between items-center w-full"><span class="text-xs font-bold ${dow === 0 ? 'text-rose-500' : ''}">${d}</span>${dData?.note ? '<span class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-emerald-500 flex-shrink-0"></span>' : ''}</div>
-            ${badge || '<span class="text-[9px] sm:text-[10px] text-slate-400">Chưa</span>'}
-          </button>`;
-      }
-      grid.innerHTML = html;
-    }
-
-    function hasWorkHours(d) {
-      return !!d && CALENDAR_HOUR_KEYS.some(k => (d[k] || 0) > 0);
-    }
-
-    function openDayModal(day) {
-      if (!dataReady) return;
-      selectedCalendarDay = day;
-      modalMarkedOff = false;
-      const [yr, mo] = state.currentMonth.split('-').map(Number);
-      const dow = new Date(yr, mo - 1, day).getDay();
-      const existing = getDayData(state.monthsData[state.currentMonth], day) || {};
-      modalMarkedOff = !!existing.off;
-      document.getElementById('modalDayTitle').textContent = `Chấm công Ngày ${day}/${mo}/${yr} (${dow === 0 ? 'Chủ Nhật' : 'Thứ ' + (dow + 1)})`;
-
-      CALENDAR_HOUR_KEYS.forEach(k => {
-        const el = document.getElementById('m_' + k);
-        if (el) el.value = existing[k] ?? 0;
-      });
-      document.getElementById('m_note').value = existing.note || '';
-
-      const extKeys = ['sunDay','sunNight','sunOtDay','sunOtNight','holDay','holNight','paidHoliday','paidLeave','personalPaidLeave','leave70'];
-      const hasExt = extKeys.some(k => (existing[k] || 0) > 0);
-      document.getElementById('extendedHoursDetails').open = (dow === 0 || hasExt);
-
-      updateModalTotal();
-      document.getElementById('dayEditorModal').classList.remove('hidden');
-    }
-
-    function applyPreset(presetType) {
-      CALENDAR_HOUR_KEYS.forEach(k => {
-        const el = document.getElementById('m_' + k);
-        if (el) el.value = 0;
-      });
-      modalMarkedOff = (presetType === 'off');
-      const ext = document.getElementById('extendedHoursDetails');
-      if (presetType === 'day') document.getElementById('m_regDay').value = 8;
-      else if (presetType === 'night') { document.getElementById('m_regDay').value = 2; document.getElementById('m_regNight').value = 6; }
-      else if (presetType === 'sunday_day') { document.getElementById('m_sunDay').value = 8; ext.open = true; }
-      else if (presetType === 'sunday_night') { document.getElementById('m_sunNight').value = 8; ext.open = true; }
-      else if (presetType === 'holiday_paid') { document.getElementById('m_paidHoliday').value = 8; ext.open = true; }
-      else if (presetType === 'holiday_work') { document.getElementById('m_holDay').value = 8; ext.open = true; }
-      else if (presetType === 'leave_paid') { document.getElementById('m_paidLeave').value = 8; ext.open = true; }
-      updateModalTotal();
-    }
-
-    function updateModalTotal() {
-      let sum = 0;
-      CALENDAR_HOUR_KEYS.forEach(k => sum += (parseFloat(document.getElementById(`m_${k}`)?.value) || 0));
-      if (sum > 0) modalMarkedOff = false;
-      document.getElementById('modalTotalHoursBadge').textContent = `Tổng: ${sum.toFixed(1)}h`;
-    }
-
-    function clearCurrentDay() {
-      if (!selectedCalendarDay || !dataReady) return;
-      const rec = state.monthsData[state.currentMonth];
-      delete rec.calendarDays[selectedCalendarDay];
-      closeDayModal();
-      syncCalendarToSalary(false);
-    }
-
-    function closeDayModal() {
-      document.getElementById('dayEditorModal').classList.add('hidden');
-      selectedCalendarDay = null;
-    }
-
-    function saveDayAttendance() {
-      if (!selectedCalendarDay || !dataReady) return;
-      const dayRecord = { note: document.getElementById('m_note').value.trim() };
-      CALENDAR_HOUR_KEYS.forEach(k => {
-        dayRecord[k] = Math.max(0, parseFloat(document.getElementById('m_' + k)?.value) || 0);
-      });
-      if (!hasWorkHours(dayRecord) && modalMarkedOff) dayRecord.off = true;
-      const rec = state.monthsData[state.currentMonth];
-      if (Array.isArray(rec.calendarDays)) rec.calendarDays = Object.assign({}, rec.calendarDays);
-      rec.calendarDays[selectedCalendarDay] = dayRecord;
-      closeDayModal();
-      syncCalendarToSalary(false);
-    }
-
-    function quickFillFullMonth(mode) {
-      if (!dataReady) return;
-      const rec = state.monthsData[state.currentMonth];
-      const hasData = Object.values(rec.calendarDays || {}).filter(Boolean).length > 0;
-      if (hasData && !confirm('Lịch tháng này đã có dữ liệu. Điền nhanh sẽ GHI ĐÈ các ngày (trừ Chủ nhật). Tiếp tục?')) return;
-
-      const [yr, mo] = state.currentMonth.split('-').map(Number);
-      const daysInMonth = new Date(yr, mo, 0).getDate();
-      if (Array.isArray(rec.calendarDays)) rec.calendarDays = Object.assign({}, rec.calendarDays);
-      rec.calendarDays = rec.calendarDays || {};
-
-      for (let d = 1; d <= daysInMonth; d++) {
-        const dow = new Date(yr, mo - 1, d).getDay();
-        if (dow !== 0) {
-          const day = { note: '' };
-          CALENDAR_HOUR_KEYS.forEach(k => day[k] = 0);
-          if (mode === 'day') day.regDay = 8;
-          else if (mode === 'night') { day.regDay = 2; day.regNight = 6; }
-          rec.calendarDays[d] = day;
-        }
-      }
-      syncCalendarToSalary(false);
-    }
-
-    // Đồng bộ lịch -> giờ chính thức. Nếu lịch trống thì KHÔNG ghi đè giờ nhập tay.
-    function syncCalendarToSalary(shouldSwitchTab = false) {
-      if (!dataReady) return;
-      const rec = state.monthsData[state.currentMonth];
-      const days = Object.values(rec.calendarDays || {}).filter(d => d && typeof d === 'object');
-      const hasAnyHours = days.some(hasWorkHours);
-      if (days.length === 0 || (!hasAnyHours && !days.some(d => d.off))) {
-        loadMonthToUI();
-        saveAndCalc(true);
-        if (shouldSwitchTab) switchTab('dashboard');
-        return;
-      }
-      OFFICIAL_ITEMS.forEach(i => rec.officialHours[i.key] = 0);
-      days.forEach(d => {
-        CALENDAR_HOUR_KEYS.forEach(k => { rec.officialHours[k] += (parseFloat(d[k]) || 0); });
-      });
-      loadMonthToUI();
-      saveAndCalc(true);
-      if (shouldSwitchTab) switchTab('dashboard');
-    }
-
-    // ----------------------------------------------------
-    // 6. ANALYTICS & UTILITIES
-    // ----------------------------------------------------
-    function updateChartsAndAnalytics(rec, res) {
-      updateGoalPlanner();
-      const ctx = document.getElementById('incomePieChart');
-      if (!ctx) return;
-      const dataVals = [
-        Math.max(0, res.workingSalaryRounded - res.otMoneyRounded),
-        res.otMoneyRounded,
-        res.allowanceSum
-      ];
-      if (pieChartInstance) {
-        pieChartInstance.data.datasets[0].data = dataVals;
-        pieChartInstance.update();
-      } else {
-        pieChartInstance = new Chart(ctx, {
-          type: 'doughnut',
-          data: { labels: ['Lương Chuẩn', 'OT/CN/Lễ', 'Phụ Cấp'], datasets: [{ data: dataVals, backgroundColor: ['#3b82f6', '#f59e0b', '#10b981'], borderWidth: 0 }] },
-          options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
-        });
-      }
-    }
-
-    function updateGoalPlanner() {
-      const rec = state.monthsData[state.currentMonth];
-      if (!rec) return;
-      const res = calculateMonth(rec);
-      const targetNet = parseFloat(document.getElementById('targetNetInput').value) || 0;
-      const diff = targetNet - res.netRounded;
-      const box = document.getElementById('goalResultBox');
-      if (res.exactHourly <= 0) {
-        box.innerHTML = `<div class="text-slate-500">Vui lòng nhập Lương cơ bản để tính mục tiêu.</div>`;
-      } else if (diff <= 0) {
-        box.innerHTML = `<div class="font-bold text-emerald-600">🎉 Đạt mục tiêu! Vượt ${fmtVND(Math.abs(diff))}</div>`;
-      } else {
-        const neededOtHours = (diff / (res.exactHourly * 1.5)).toFixed(1);
-        const neededSunDays = (diff / (res.exactHourly * 2.0 * 8)).toFixed(1);
-        box.innerHTML = `<div class="font-semibold text-slate-700 dark:text-slate-200">Thiếu <span class="text-rose-600 font-extrabold">${fmtVND(diff)}</span></div><ul class="list-disc list-inside text-[11px] sm:text-xs mt-1 text-slate-500 dark:text-slate-400"><li>Làm thêm <b>${neededOtHours}h</b> Tăng ca ngày (150%)</li><li>Hoặc <b>${neededSunDays} ngày</b> Chủ Nhật (200%)</li></ul>`;
-      }
-    }
-
-    function switchTab(tabName) {
-      ['dashboard', 'calendar', 'payslip', 'analytics'].forEach(t => {
-        document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tabName);
-        document.getElementById(`tab-btn-${t}`).className = t === tabName
-          ? 'tab-btn px-3 sm:px-4 py-2.5 text-[13px] sm:text-sm font-semibold border-b-2 border-blue-600 text-blue-600 dark:text-blue-400 flex items-center gap-1.5 whitespace-nowrap shrink-0'
-          : 'tab-btn px-3 sm:px-4 py-2.5 text-[13px] sm:text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 flex items-center gap-1.5 whitespace-nowrap shrink-0';
-      });
-      if (tabName === 'analytics' && pieChartInstance) setTimeout(() => pieChartInstance.resize(), 0);
-    }
-
-    function toggleDarkMode() {
-      const isDark = document.documentElement.classList.toggle('dark');
-      localStorage.setItem('DOBEST_DARK', isDark ? '1' : '0');
-    }
-    if (localStorage.getItem('DOBEST_DARK') === '1') document.documentElement.classList.add('dark');
-
-    function csvCell(s) { return `"${String(s).replace(/"/g, '""')}"`; }
-
-    function exportCSV() {
-      if (!dataReady) return;
-      const rec = state.monthsData[state.currentMonth];
-      const res = calculateMonth(rec);
-      let csv = '\uFEFFKhoản mục,Số giờ,Đơn giá (VNĐ),Thành tiền (VNĐ)\n';
-      csv += `${csvCell('Nhân viên: ' + rec.empName + ' (' + rec.empId + ') - Tháng ' + state.currentMonth)},,,\n`;
-      res.probationBreakdown.forEach(b => { if (b.hrs > 0) csv += `${csvCell('Thử việc: ' + b.label)},${b.hrs},${b.unitRounded},${b.lineRounded}\n`; });
-      res.officialBreakdown.forEach(b => csv += `${csvCell(b.label)},${b.hrs},${b.unitRounded},${b.lineRounded}\n`);
-      ALLOWANCE_ITEMS.forEach(a => csv += `${csvCell('Phụ cấp: ' + a.label)},,,${rec.allowances[a.key] || 0}\n`);
-      csv += `${csvCell('TỔNG LƯƠNG (GROSS)')},,,${res.grossRounded}\n`;
-      csv += `${csvCell('Trừ BHXH (' + rec.bhxhRate + '%)')},,,-${res.bhxhRounded}\n`;
-      csv += `${csvCell('Thuế TNCN')},,,-${rec.taxAmount || 0}\n`;
-      csv += `${csvCell('Phạt/Khác')},,,-${rec.penaltyAmount || 0}\n`;
-      csv += `${csvCell('THỰC LĨNH (NET)')},,,${res.netRounded}\n`;
-      const a = document.createElement('a');
-      const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-      a.href = url;
-      a.download = `Phieu_Luong_${currentEmpId}_${state.currentMonth}.csv`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }
-
-    // Phím Esc đóng modal; lưu khi rời trang / ẩn tab
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDayModal(); });
-    window.addEventListener('beforeunload', flushCloudSave);
-    document.addEventListener('visibilitychange', () => { if (document.hidden) flushCloudSave(); });
-
-    window.addEventListener('DOMContentLoaded', initApp);
-  </script>
+  <!-- Main App Entrypoint -->
+  <script type="module" src="/js/app.js"></script>
 </body>
 </html>
