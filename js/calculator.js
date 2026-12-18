@@ -285,6 +285,159 @@ export function summarizeCalendarMonth(rec) {
   return { loggedWorkDays, nightShiftDays, offDays, leaveDays, totalHours, otHours };
 }
 
+// Compute exact earnings for a single calendar day using the exact OFFICIAL_ITEMS multipliers.
+export function calculateDayEarnings(dayData, exactHourly) {
+  if (!dayData || typeof dayData !== 'object' || !exactHourly || exactHourly <= 0) {
+    return {
+      totalExact: 0,
+      totalRounded: 0,
+      regularExact: 0,
+      regularRounded: 0,
+      otExact: 0,
+      otRounded: 0,
+      totalHours: 0,
+      otHours: 0
+    };
+  }
+
+  let totalExact = 0;
+  let regularExact = 0;
+  let otExact = 0;
+  let totalHours = 0;
+  let otHours = 0;
+
+  OFFICIAL_ITEMS.forEach(item => {
+    const hrs = Math.max(0, parseFloat(dayData[item.key]) || 0);
+    if (hrs <= 0) return;
+    const lineExact = hrs * exactHourly * item.mult;
+    totalExact += lineExact;
+    totalHours += hrs;
+    if (OT_KEYS.includes(item.key)) {
+      otExact += lineExact;
+      otHours += hrs;
+    } else {
+      regularExact += lineExact;
+    }
+  });
+
+  return {
+    totalExact,
+    totalRounded: Math.round(totalExact),
+    regularExact,
+    regularRounded: Math.round(regularExact),
+    otExact,
+    otRounded: Math.round(otExact),
+    totalHours,
+    otHours
+  };
+}
+
+// Build full day-by-day earnings & cumulative timeline for a month (pure read-only from rec).
+export function calculateDailyTimeline(rec, currentMonth, now = new Date()) {
+  const [yr, mo] = (currentMonth || getTodayMonthKey(now)).split('-').map(Number);
+  const daysInMonth = (yr && mo) ? new Date(yr, mo, 0).getDate() : 30;
+  const stdHrs = (rec && rec.standardHours > 0) ? rec.standardHours : getStandardHoursForMonth(currentMonth);
+  const baseSalary = (rec && rec.baseSalary) || 0;
+  const exactHourly = stdHrs > 0 ? baseSalary / stdHrs : 0;
+
+  const isCurrentMonthNow = now.getFullYear() === yr && (now.getMonth() + 1) === mo;
+  const todayDate = isCurrentMonthNow ? now.getDate() : null;
+
+  let runningWorkExact = 0;
+  let loggedWorkDays = 0;
+  let bestDay = null;
+  let lastLoggedDay = null;
+  let todayEntry = null;
+  const days = [];
+
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dow = new Date(yr, mo - 1, d).getDay();
+    const dData = getDayData(rec, d);
+    const hasWork = hasWorkHours(dData);
+    const isOff = !hasWork && !!(dData && dData.off);
+    const earn = hasWork ? calculateDayEarnings(dData, exactHourly) : calculateDayEarnings(null, 0);
+
+    runningWorkExact += earn.totalExact;
+
+    const entry = {
+      day: d,
+      dow,
+      hasWork,
+      isOff,
+      totalExact: earn.totalExact,
+      totalRounded: earn.totalRounded,
+      regularRounded: earn.regularRounded,
+      otRounded: earn.otRounded,
+      totalHours: earn.totalHours,
+      otHours: earn.otHours,
+      cumulativeExact: runningWorkExact,
+      cumulativeRounded: Math.round(runningWorkExact)
+    };
+
+    if (hasWork) {
+      loggedWorkDays++;
+      lastLoggedDay = entry;
+      if (earn.totalExact > 0 && (!bestDay || earn.totalExact > bestDay.totalExact)) {
+        bestDay = entry;
+      }
+    }
+
+    if (d === todayDate) {
+      todayEntry = entry;
+    }
+
+    days.push(entry);
+  }
+
+  // Calculate consecutive workday streak (unlogged Sundays do not break a standard 6-day streak)
+  let streakDays = 0;
+  const anchorDay = isCurrentMonthNow
+    ? (todayEntry && todayEntry.hasWork ? todayDate : Math.max(0, todayDate - 1))
+    : (lastLoggedDay ? lastLoggedDay.day : 0);
+
+  for (let d = anchorDay; d >= 1; d--) {
+    const item = days[d - 1];
+    if (item.hasWork) {
+      streakDays++;
+    } else if (item.dow === 0 && !item.isOff) {
+      continue;
+    } else {
+      break;
+    }
+  }
+
+  const standardWorkDays = Math.max(1, Math.round(stdHrs / 8));
+  const workPacePct = Math.min(100, Math.round((loggedWorkDays / standardWorkDays) * 100));
+  const totalCalendarWorkRounded = Math.round(runningWorkExact);
+  const cumulativeUpToTodayRounded = isCurrentMonthNow && todayDate
+    ? days[todayDate - 1].cumulativeRounded
+    : totalCalendarWorkRounded;
+
+  return {
+    yr,
+    mo,
+    daysInMonth,
+    stdHrs,
+    exactHourly,
+    isCurrentMonthNow,
+    todayDate,
+    todayEntry,
+    lastLoggedDay,
+    bestDay,
+    loggedWorkDays,
+    standardWorkDays,
+    workPacePct,
+    streakDays,
+    totalCalendarWorkExact: runningWorkExact,
+    totalCalendarWorkRounded,
+    cumulativeUpToTodayRounded,
+    avgPerWorkDayRounded: loggedWorkDays > 0 ? Math.round(runningWorkExact / loggedWorkDays) : 0,
+    previewDayShiftRounded: Math.round(8 * exactHourly * 1.0),
+    previewNightShiftRounded: Math.round((2 * 1.0 + 6 * 1.3) * exactHourly),
+    days
+  };
+}
+
 export function fmtNum(n) {
   return Math.round(n || 0).toLocaleString('vi-VN');
 }
@@ -297,7 +450,8 @@ export function fmtCompactVND(n) {
   const abs = Math.abs(n || 0);
   const sign = (n || 0) < 0 ? '-' : '';
   if (abs >= 1_000_000) {
-    return `${sign}${(abs / 1_000_000).toFixed(abs % 1_000_000 === 0 ? 0 : 1)}tr`;
+    const formatted = (abs / 1_000_000).toFixed(1).replace(/\.0$/, '');
+    return `${sign}${formatted}tr`;
   }
   if (abs >= 1_000) {
     return `${sign}${Math.round(abs / 1_000)}k`;

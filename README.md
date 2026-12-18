@@ -8,6 +8,7 @@
 - **Giao diện tối ưu PC & Điện thoại**:
   - **PC**: Sidebar cố định, bảng giờ công rõ ràng, bộ lọc `Tất cả / Có giờ`, thẻ Tổng Kết dính khi cuộn, biểu đồ so sánh lịch sử nhiều tháng.
   - **Điện thoại**: Thanh điều hướng đáy cố định (Bottom Tab Bar), thẻ nhập liệu không cần cuộn ngang, chọn tháng kiểu tiếng Việt, chấm công bottom-sheet kèm chip `+OT` nhanh, phiếu in vừa khít màn hình.
+- **Lũy kế thu nhập từng ngày**: Thẻ động lực đầu trang (*"Hôm nay kiếm được +... ₫"* + nút chấm nhanh 1 chạm Ca Ngày/Ca Đêm + chuỗi ngày công + ngày cao nhất 🏆), hiển thị tiền trực tiếp trên từng ô lịch (`Tiền ngày` / `Lũy kế`), và biểu đồ lũy kế thu nhập theo ngày trong tab Phân Tích.
 - **Tiện ích bổ sung**: Chế độ Sáng/Tối mượt mà, sao chép tóm tắt gửi Zalo, xuất CSV (Excel), sao lưu JSON, in phiếu A4 chuẩn.
 
 ## Cấu trúc mã nguồn
