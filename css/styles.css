@@ -1709,7 +1709,7 @@
   .cal-grid {
     display: grid;
     grid-template-columns: repeat(7, minmax(0, 1fr));
-    gap: 5px;
+    gap: 3px;
   }
 
   @media (min-width: 640px) {
@@ -1719,15 +1719,15 @@
   }
 
   .cal-empty {
-    border-radius: 12px;
+    border-radius: 10px;
     background: color-mix(in srgb, var(--bg-surface-subtle) 60%, transparent);
     min-height: 62px;
   }
 
   .cal-cell {
-    min-height: 64px;
-    padding: 6px 5px;
-    border-radius: 12px;
+    min-height: 66px;
+    padding: 5px 3px;
+    border-radius: 10px;
     border: 1px solid var(--border-subtle);
     background: var(--bg-surface);
     display: flex;
@@ -1735,7 +1735,7 @@
     justify-content: space-between;
     align-items: stretch;
     text-align: left;
-    gap: 4px;
+    gap: 3px;
     transition: border-color 140ms ease, transform 120ms ease, box-shadow 140ms ease;
     overflow: hidden;
     position: relative;
@@ -1743,8 +1743,10 @@
 
   @media (min-width: 640px) {
     .cal-cell {
-      min-height: 84px;
+      min-height: 88px;
       padding: 8px 9px;
+      border-radius: 12px;
+      gap: 4px;
     }
   }
 
@@ -1782,11 +1784,11 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 4px;
+    gap: 2px;
   }
 
   .cal-day-num {
-    font-size: 12px;
+    font-size: 11.5px;
     font-weight: 800;
     font-variant-numeric: tabular-nums;
     color: var(--text-primary);
@@ -1795,8 +1797,8 @@
   .cal-day-num.is-sun { color: var(--rose-600); }
 
   .cal-note-dot {
-    width: 6px;
-    height: 6px;
+    width: 5px;
+    height: 5px;
     border-radius: 50%;
     background: var(--emerald-500);
     flex-shrink: 0;
@@ -1810,9 +1812,10 @@
   }
 
   .cal-shift-text {
-    font-size: 10px;
+    font-size: 9px;
     font-weight: 700;
-    line-height: 1.2;
+    letter-spacing: -0.02em;
+    line-height: 1.15;
     color: var(--text-primary);
     white-space: nowrap;
     overflow: hidden;
@@ -1826,9 +1829,10 @@
     display: inline-block;
     width: fit-content;
     max-width: 100%;
-    font-size: 9.5px;
+    font-size: 8.5px;
     font-weight: 800;
-    padding: 1px 4px;
+    letter-spacing: -0.02em;
+    padding: 1px 3px;
     border-radius: 4px;
     background: var(--amber-100);
     color: var(--amber-600);
@@ -1839,8 +1843,10 @@
   }
 
   @media (min-width: 640px) {
-    .cal-shift-text { font-size: 11px; }
-    .cal-ot-pill { font-size: 10px; padding: 1px 5px; }
+    .cal-day-num { font-size: 12px; }
+    .cal-note-dot { width: 6px; height: 6px; }
+    .cal-shift-text { font-size: 11px; letter-spacing: 0; }
+    .cal-ot-pill { font-size: 10px; padding: 1px 5px; letter-spacing: 0; }
   }
 
   .cal-legend {
@@ -1864,6 +1870,300 @@
     width: 10px;
     height: 10px;
     border-radius: 3px;
+  }
+
+  .cal-cell-icons {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .cal-best-icon {
+    font-size: 9.5px;
+    line-height: 1;
+  }
+
+  .cal-money-line {
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    font-variant-numeric: tabular-nums;
+    color: var(--emerald-600);
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-top: 1px;
+  }
+
+  .cal-money-line.is-cumulative {
+    color: var(--brand-600);
+  }
+
+  .cal-cell.is-best-day {
+    border-color: var(--amber-500);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber-500) 40%, transparent);
+  }
+
+  @media (min-width: 640px) {
+    .cal-money-line {
+      font-size: 11px;
+      letter-spacing: 0;
+      margin-top: 2px;
+    }
+
+    .cal-best-icon {
+      font-size: 11px;
+    }
+  }
+
+  /* ---- Daily Earnings & Cumulative Motivation Card ---- */
+  .motivation-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    border-left: 4px solid var(--emerald-500);
+    border-radius: var(--radius-lg);
+    padding: 14px 14px 14px 16px;
+    box-shadow: var(--shadow-sm);
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 14px;
+    transition: box-shadow 180ms ease, border-color 180ms ease;
+  }
+
+  .motivation-card:hover {
+    box-shadow: var(--shadow-md);
+  }
+
+  .motivation-card.is-pulse {
+    animation: earnPulse 520ms var(--ease-out);
+  }
+
+  @keyframes earnPulse {
+    0% { box-shadow: 0 0 0 0 hsla(158, 70%, 42%, 0.35); }
+    100% { box-shadow: 0 0 0 10px hsla(158, 70%, 42%, 0); }
+  }
+
+  @media (min-width: 640px) {
+    .motivation-card {
+      padding: 18px 20px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .motivation-card {
+      grid-template-columns: minmax(0, 1.15fr) 1px minmax(0, 1fr);
+      align-items: center;
+      gap: 22px;
+      padding: 18px 22px;
+    }
+  }
+
+  .motivation-divider {
+    height: 1px;
+    width: 100%;
+    background: var(--border-subtle);
+  }
+
+  @media (min-width: 1024px) {
+    .motivation-divider {
+      width: 1px;
+      height: 100%;
+      min-height: 86px;
+    }
+  }
+
+  .motivation-hero {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .motivation-eyebrow-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .motivation-eyebrow {
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--emerald-600);
+  }
+
+  .motivation-streak {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 8px;
+    border-radius: var(--radius-full);
+    background: var(--amber-50);
+    color: var(--amber-600);
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .motivation-main-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+  }
+
+  .motivation-headline {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  .motivation-amount {
+    font-size: clamp(22px, 3.2vw, 30px);
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    color: var(--emerald-600);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.15;
+  }
+
+  .motivation-amount.is-idle {
+    font-size: clamp(17px, 2.4vw, 22px);
+    color: var(--text-primary);
+  }
+
+  .motivation-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+  }
+
+  .motivation-shift-note {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .quick-checkin-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 9px;
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-surface-subtle);
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+    transition: border-color 140ms ease, background-color 140ms ease, transform 100ms ease;
+  }
+
+  .quick-checkin-chip:hover {
+    border-color: var(--emerald-500);
+    background: var(--emerald-50);
+    color: var(--emerald-600);
+  }
+
+  .quick-checkin-chip:active {
+    transform: scale(0.97);
+  }
+
+  .quick-checkin-chip.is-night:hover {
+    border-color: var(--night-600);
+    background: var(--night-50);
+    color: var(--night-600);
+  }
+
+  .quick-checkin-chip .chip-earn {
+    color: var(--emerald-600);
+    font-weight: 800;
+  }
+
+  .motivation-progress-zone {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .motivation-cum-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .motivation-cum-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  .motivation-cum-val {
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .motivation-track {
+    height: 8px;
+  }
+
+  .motivation-pace-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px 10px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .motivation-mini-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 2px;
+  }
+
+  .motivation-mini-item {
+    padding: 7px 10px;
+    border-radius: 10px;
+    background: var(--bg-surface-subtle);
+    border: 1px solid var(--border-subtle);
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+
+  .motivation-mini-label {
+    font-size: 10.5px;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+
+  .motivation-mini-val {
+    font-size: 12.5px;
+    font-weight: 800;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   /* ---- Payslip Tab ---- */

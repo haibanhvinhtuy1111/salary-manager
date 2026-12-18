@@ -182,6 +182,47 @@
           <button type="button" id="btnSaveNowBanner" class="btn btn-sm btn-primary hidden">Lưu tháng này</button>
         </div>
 
+        <!-- Daily Earnings & Cumulative Motivation Card -->
+        <section id="dailyMotivationCard" class="motivation-card no-print" aria-label="Lũy kế thu nhập hôm nay và trong tháng">
+          <div class="motivation-hero">
+            <div class="motivation-eyebrow-row">
+              <span id="motivationDateBadge" class="motivation-eyebrow">HÔM NAY</span>
+              <span id="motivationStreakBadge" class="motivation-streak hidden"></span>
+            </div>
+            <div class="motivation-main-line">
+              <span id="motivationHeadline" class="motivation-headline">Hôm nay kiếm được</span>
+              <div id="motivationAmount" class="motivation-amount">+0&nbsp;₫</div>
+            </div>
+            <div id="motivationSubRow" class="motivation-actions"></div>
+          </div>
+
+          <div class="motivation-divider" aria-hidden="true"></div>
+
+          <div class="motivation-progress-zone">
+            <div class="motivation-cum-top">
+              <span id="motivationCumLabel" class="motivation-cum-label">Lũy kế tiền công đến nay</span>
+              <strong id="motivationCumAmount" class="motivation-cum-val">0&nbsp;₫</strong>
+            </div>
+            <div class="progress-track motivation-track">
+              <div id="motivationPaceBar" class="progress-fill" style="width:0%;"></div>
+            </div>
+            <div class="motivation-pace-meta">
+              <span id="motivationPaceCaption">0 / 26 ngày chuẩn (0%)</span>
+              <span id="motivationNetHint">Thực lĩnh: 0&nbsp;₫</span>
+            </div>
+            <div class="motivation-mini-grid">
+              <div class="motivation-mini-item">
+                <span class="motivation-mini-label">TB / ngày công</span>
+                <strong id="motivationAvgDay" class="motivation-mini-val">0&nbsp;₫</strong>
+              </div>
+              <div class="motivation-mini-item">
+                <span class="motivation-mini-label">Ngày cao nhất</span>
+                <strong id="motivationBestDay" class="motivation-mini-val">Chưa có</strong>
+              </div>
+            </div>
+          </div>
+        </section>
+
         <!-- KPI Summary Strip -->
         <section class="kpi-grid no-print" aria-label="Tổng quan lương tháng">
           <article class="kpi-card">
@@ -436,6 +477,10 @@
                 </div>
               </div>
               <div class="flex-row flex-wrap">
+                <div class="segment-group" role="tablist" aria-label="Kiểu hiển thị tiền trên lịch">
+                  <button type="button" id="calMoneyDailyBtn" class="segment-btn is-active" data-cal-money="daily">Tiền ngày</button>
+                  <button type="button" id="calMoneyCumBtn" class="segment-btn" data-cal-money="cumulative">Lũy kế</button>
+                </div>
                 <button type="button" id="btnQuickFillDay" class="btn btn-sm btn-secondary">
                   <i data-lucide="sun" class="text-amber"></i>
                   <span>Tháng: Ca Ngày</span>
@@ -466,8 +511,8 @@
                 <span class="cal-stat-val text-brand" id="calStatTotalHrs">0.0 h</span>
               </div>
               <div class="cal-stat-chip">
-                <span class="cal-stat-label">Giờ OT / CN / Lễ</span>
-                <span class="cal-stat-val text-amber" id="calStatOtHrs">0.0 h</span>
+                <span class="cal-stat-label">Tiền công lũy kế</span>
+                <span class="cal-stat-val text-emerald" id="calStatCumMoney">0&nbsp;₫</span>
               </div>
             </div>
 
@@ -488,6 +533,7 @@
               <span class="cal-legend-item"><span class="legend-swatch" style="background:var(--night-600);"></span> Ca đêm</span>
               <span class="cal-legend-item"><span class="legend-swatch" style="background:var(--amber-500);"></span> CN / Lễ / OT</span>
               <span class="cal-legend-item"><span class="legend-swatch" style="background:var(--emerald-500);border-radius:50%;"></span> Có ghi chú</span>
+              <span class="cal-legend-item">🏆 Ngày thu nhập cao nhất</span>
             </div>
           </div>
         </section>
@@ -615,6 +661,29 @@
               </div>
 
               <div id="goalResultBox" class="goal-result mt-3"></div>
+            </div>
+          </div>
+
+          <!-- Daily Cumulative Earnings Chart Card -->
+          <div class="card mt-4">
+            <div class="card-header">
+              <div class="card-title-group">
+                <span class="card-title-icon kpi-icon tone-emerald"><i data-lucide="trending-up"></i></span>
+                <div>
+                  <h2 class="card-title">Lũy Kế Thu Nhập Từng Ngày Trong Tháng</h2>
+                  <p class="card-subtitle">Cột tiền công mỗi ngày (vàng khi có OT/CN/Lễ) &amp; đường lũy kế tăng dần</p>
+                </div>
+              </div>
+              <span id="dailyChartSummaryBadge" class="subtotal-pill tone-emerald">0&nbsp;₫</span>
+            </div>
+            <div class="chart-box-wide">
+              <canvas id="dailyCumulativeChart"></canvas>
+              <div id="dailyChartEmptyState" class="chart-empty hidden">
+                <div>
+                  <p>Chưa có dữ liệu chấm công trên lịch tháng này.</p>
+                  <button type="button" id="btnGotoCalendarFromChart" class="btn btn-sm btn-soft-brand mt-2">Mở Lịch Chấm Công</button>
+                </div>
+              </div>
             </div>
           </div>
 

@@ -15,6 +15,7 @@ import {
   calculateMonth,
   calculateGoal,
   summarizeCalendarMonth,
+  calculateDailyTimeline,
   fmtNum,
   fmtVND,
   fmtCompactVND,
@@ -48,6 +49,7 @@ let unsavedMonths = new Set();
 
 let currentTab = 'dashboard';
 let hourFilterMode = 'all'; // 'all' | 'active'
+let calendarMoneyMode = localStorage.getItem('DOBEST_CAL_MONEY_MODE') || 'daily'; // 'daily' | 'cumulative'
 let isInitialLoad = true;
 let dataReady = false;       // true once data for currentEmpId is loaded from Firebase
 let isOfflineFallback = false;
@@ -58,6 +60,7 @@ let modalMarkedOff = false;
 let confirmCallback = null;
 
 let pieChartInstance = null;
+let dailyChartInstance = null;
 let trendChartInstance = null;
 let syncService = null;
 
@@ -495,9 +498,13 @@ function recalculateAndRender(triggerCloud = true) {
   $('kpi-allowance').textContent = fmtVND(res.allowanceSum);
   $('kpi-leave-remain').textContent = `Phép tồn: ${rec.remainingLeave.toFixed(2)} ngày`;
 
+  const timeline = calculateDailyTimeline(rec, state.currentMonth);
+
   updateWorkspaceHeading();
+  renderDailyMotivation(rec, res, timeline);
+  renderCalendar(timeline);
   renderPrintablePayslip(rec, res);
-  updateAnalytics(rec, res);
+  updateAnalytics(rec, res, timeline);
 }
 
 // ==========================================================================
@@ -557,26 +564,177 @@ function renderPrintablePayslip(rec, res) {
 }
 
 // ==========================================================================
-// Calendar View & Day Attendance Modal
+// Daily Motivation & Cumulative Earnings Banner
 // ==========================================================================
-function renderCalendar() {
-  const grid = $('calendarGrid');
-  const [yr, mo] = state.currentMonth.split('-').map(Number);
-  const firstDay = new Date(yr, mo - 1, 1).getDay();
-  const daysInMonth = new Date(yr, mo, 0).getDate();
-  const rec = state.monthsData[state.currentMonth];
-  rec.calendarDays = normalizeCalendarDays(rec.calendarDays);
+function renderDailyMotivation(rec, res, timeline, pulse = false) {
+  const card = $('dailyMotivationCard');
+  if (!card) return;
+  const shouldShow = currentTab === 'dashboard' || currentTab === 'calendar';
+  card.classList.toggle('hidden', !shouldShow);
+
+  const dowNames = ['Chủ Nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+  const dateBadgeEl = $('motivationDateBadge');
+  const streakEl = $('motivationStreakBadge');
+  const headlineEl = $('motivationHeadline');
+  const amountEl = $('motivationAmount');
+  const subRowEl = $('motivationSubRow');
+
+  if (timeline.streakDays >= 2) {
+    streakEl.textContent = `🔥 Chuỗi ${timeline.streakDays} ngày công`;
+    streakEl.classList.remove('hidden');
+  } else {
+    streakEl.classList.add('hidden');
+  }
+
+  if (timeline.isCurrentMonthNow && timeline.todayEntry) {
+    const today = timeline.todayEntry;
+    const dowLabel = dowNames[today.dow] || '';
+    dateBadgeEl.textContent = `HÔM NAY · ${dowLabel.toUpperCase()}, ${today.day}/${timeline.mo}`;
+
+    if (today.hasWork) {
+      headlineEl.textContent = 'Hôm nay kiếm được';
+      amountEl.textContent = `+${fmtVND(today.totalRounded)}`;
+      amountEl.classList.remove('is-idle');
+
+      const otPart = today.otHours > 0 ? ` · ${today.otHours.toFixed(1)}h OT (+${fmtCompactVND(today.otRounded)})` : '';
+      subRowEl.innerHTML = `
+        <span class="motivation-shift-note">${today.totalHours.toFixed(1)}h công${escapeHtml(otPart)}</span>
+        <button type="button" class="quick-checkin-chip" data-quick-today="modal">✏️ Sửa / +OT</button>
+      `;
+    } else if (today.isOff) {
+      headlineEl.textContent = 'Hôm nay';
+      amountEl.textContent = 'Nghỉ ca';
+      amountEl.classList.add('is-idle');
+      subRowEl.innerHTML = `
+        <span class="motivation-shift-note">Đã đánh dấu nghỉ trên lịch</span>
+        <button type="button" class="quick-checkin-chip" data-quick-today="modal">Chấm lại</button>
+      `;
+    } else {
+      headlineEl.textContent = 'Hôm nay chưa chấm công';
+      amountEl.textContent = 'Chạm nhanh để cộng lương';
+      amountEl.classList.add('is-idle');
+
+      const dayPrev = fmtCompactVND(timeline.previewDayShiftRounded);
+      const nightPrev = fmtCompactVND(timeline.previewNightShiftRounded);
+      subRowEl.innerHTML = `
+        <button type="button" class="quick-checkin-chip" data-quick-today="day">☀️ Ca Ngày <span class="chip-earn">+${escapeHtml(dayPrev)}</span></button>
+        <button type="button" class="quick-checkin-chip is-night" data-quick-today="night">🌙 Ca Đêm <span class="chip-earn">+${escapeHtml(nightPrev)}</span></button>
+        <button type="button" class="quick-checkin-chip" data-quick-today="modal">✏️ Chi tiết</button>
+      `;
+    }
+  } else {
+    dateBadgeEl.textContent = `LŨY KẾ CÔNG · THÁNG ${timeline.mo}/${timeline.yr}`;
+    if (timeline.loggedWorkDays > 0) {
+      headlineEl.textContent = 'Tiền công tích lũy trên lịch';
+      amountEl.textContent = fmtVND(timeline.totalCalendarWorkRounded);
+      amountEl.classList.remove('is-idle');
+      const calBtn = currentTab !== 'calendar'
+        ? `<button type="button" class="quick-checkin-chip" data-quick-today="calendar">📅 Xem chi tiết lịch</button>`
+        : '';
+      subRowEl.innerHTML = `
+        <span class="motivation-shift-note">${timeline.loggedWorkDays} ngày công đã chấm</span>
+        ${calBtn}
+      `;
+    } else {
+      headlineEl.textContent = `Tiền công tháng ${timeline.mo}`;
+      amountEl.textContent = fmtVND(res.workingSalaryRounded);
+      amountEl.classList.toggle('is-idle', res.workingSalaryRounded <= 0);
+      const calBtn = currentTab !== 'calendar'
+        ? `<button type="button" class="quick-checkin-chip" data-quick-today="calendar">📅 Mở Chấm Công</button>`
+        : '';
+      subRowEl.innerHTML = `
+        <span class="motivation-shift-note">Chấm công trên lịch để xem lũy kế từng ngày</span>
+        ${calBtn}
+      `;
+    }
+  }
+
+  // Right Zone: Cumulative Progress & Motivating Stats
+  const cumVal = timeline.loggedWorkDays > 0
+    ? (timeline.isCurrentMonthNow ? timeline.cumulativeUpToTodayRounded : timeline.totalCalendarWorkRounded)
+    : res.workingSalaryRounded;
+
+  $('motivationCumLabel').textContent = timeline.isCurrentMonthNow ? 'Lũy kế tiền công đến hôm nay' : 'Tổng tiền công tích lũy';
+  $('motivationCumAmount').textContent = fmtVND(cumVal);
+  $('motivationPaceBar').style.width = `${timeline.workPacePct}%`;
+  $('motivationPaceCaption').textContent = `${timeline.loggedWorkDays} / ${timeline.standardWorkDays} ngày chuẩn (${timeline.workPacePct}%)`;
+  $('motivationNetHint').textContent = `Thực lĩnh: ${fmtVND(res.netRounded)}`;
+  $('motivationAvgDay').textContent = timeline.loggedWorkDays > 0 ? fmtVND(timeline.avgPerWorkDayRounded) : 'Chưa có';
+  $('motivationBestDay').textContent = timeline.bestDay
+    ? `🏆 ${timeline.bestDay.day}/${timeline.mo} (+${fmtCompactVND(timeline.bestDay.totalRounded)})`
+    : 'Chưa có';
+
+  if (pulse) {
+    card.classList.remove('is-pulse');
+    void card.offsetWidth;
+    card.classList.add('is-pulse');
+  }
+}
+
+function quickCheckInToday(mode) {
+  if (!dataReady && !isOfflineFallback) return;
+  if (mode === 'calendar') {
+    switchTab('calendar');
+    return;
+  }
 
   const now = new Date();
-  const isCurrentMonthNow = now.getFullYear() === yr && (now.getMonth() + 1) === mo;
   const todayDate = now.getDate();
+  if (mode === 'modal') {
+    openDayModal(todayDate);
+    return;
+  }
+
+  const rec = state.monthsData[state.currentMonth];
+  if (!rec) return;
+  rec.calendarDays = normalizeCalendarDays(rec.calendarDays);
+
+  const dayRecord = { note: '' };
+  CALENDAR_HOUR_KEYS.forEach(k => { dayRecord[k] = 0; });
+  if (mode === 'day') {
+    dayRecord.regDay = 8;
+  } else if (mode === 'night') {
+    dayRecord.regDay = 2;
+    dayRecord.regNight = 6;
+  } else {
+    return;
+  }
+
+  rec.calendarDays[String(todayDate)] = dayRecord;
+  syncCalendarToSalary(false);
+
+  const timeline = calculateDailyTimeline(rec, state.currentMonth);
+  const res = calculateMonth(rec, state.currentMonth);
+  renderDailyMotivation(rec, res, timeline, true);
+
+  const earned = timeline.todayEntry ? timeline.todayEntry.totalRounded : 0;
+  const label = mode === 'day' ? '☀️ Ca Ngày' : '🌙 Ca Đêm';
+  showToast(`Đã chấm ${label} hôm nay (+${fmtVND(earned)})!`, 'emerald');
+}
+
+// ==========================================================================
+// Calendar View & Day Attendance Modal
+// ==========================================================================
+function renderCalendar(timelineOverride = null) {
+  const grid = $('calendarGrid');
+  const rec = state.monthsData[state.currentMonth];
+  if (!rec || !grid) return;
+  rec.calendarDays = normalizeCalendarDays(rec.calendarDays);
+
+  const timeline = timelineOverride || calculateDailyTimeline(rec, state.currentMonth);
+  const { yr, mo, daysInMonth, isCurrentMonthNow, todayDate, bestDay, loggedWorkDays } = timeline;
+  const firstDay = new Date(yr, mo - 1, 1).getDay();
+
+  // Sync money mode buttons
+  $('calMoneyDailyBtn')?.classList.toggle('is-active', calendarMoneyMode === 'daily');
+  $('calMoneyCumBtn')?.classList.toggle('is-active', calendarMoneyMode === 'cumulative');
 
   // Update month calendar stats
   const stats = summarizeCalendarMonth(rec);
   $('calStatDays').textContent = `${stats.loggedWorkDays} ngày`;
   $('calStatNights').textContent = `${stats.nightShiftDays} ca`;
   $('calStatTotalHrs').textContent = `${stats.totalHours.toFixed(1)} h`;
-  $('calStatOtHrs').textContent = `${stats.otHours.toFixed(1)} h`;
+  $('calStatCumMoney').textContent = fmtVND(timeline.totalCalendarWorkRounded);
   $('navCalendarBadge').textContent = `${stats.loggedWorkDays} ngày`;
 
   let html = '';
@@ -585,14 +743,17 @@ function renderCalendar() {
   }
 
   for (let d = 1; d <= daysInMonth; d++) {
-    const dow = new Date(yr, mo - 1, d).getDay();
+    const dayInfo = timeline.days[d - 1];
+    const dow = dayInfo.dow;
     const dData = getDayData(rec, d);
     const isToday = isCurrentMonthNow && d === todayDate;
+    const isBestDay = !!(bestDay && loggedWorkDays >= 2 && bestDay.day === d);
 
     let stateClass = '';
     let contentHtml = `<span class="cal-shift-text is-empty-txt">Chưa</span>`;
+    let cellTitle = `Ngày ${d}/${mo}/${yr} — Chạm để chấm công`;
 
-    if (dData && hasWorkHours(dData)) {
+    if (dData && dayInfo.hasWork) {
       const isNight = (dData.regNight || 0) > 0 || (dData.sunNight || 0) > 0 || (dData.holNight || 0) > 0;
       const isSpecial = (dData.sunDay || 0) > 0 || (dData.sunNight || 0) > 0 || (dData.holDay || 0) > 0 || (dData.holNight || 0) > 0;
       stateClass = isNight ? 'is-night' : (isSpecial ? 'is-special' : 'is-day');
@@ -612,22 +773,39 @@ function renderCalendar() {
       const primaryText = parts.join('+') || 'Có công';
       const otPill = otTotal > 0 ? `<span class="cal-ot-pill">+${otTotal}h OT</span>` : '';
 
+      const moneyText = calendarMoneyMode === 'cumulative'
+        ? fmtCompactVND(dayInfo.cumulativeRounded)
+        : `+${fmtCompactVND(dayInfo.totalRounded)}`;
+      const moneyHtml = dayInfo.totalRounded > 0
+        ? `<span class="cal-money-line ${calendarMoneyMode === 'cumulative' ? 'is-cumulative' : ''}">${escapeHtml(moneyText)}</span>`
+        : '';
+
+      cellTitle = `Ngày ${d}/${mo}: +${fmtVND(dayInfo.totalRounded)} (${dayInfo.totalHours.toFixed(1)}h) · Lũy kế: ${fmtVND(dayInfo.cumulativeRounded)}${dData.note ? ' · ' + dData.note : ''}`;
+
       contentHtml = `
         <div class="cal-badges">
           <span class="cal-shift-text ${isNight ? 'is-night-txt' : ''}">${escapeHtml(primaryText)}</span>
           ${otPill}
+          ${moneyHtml}
         </div>
       `;
     } else if (dData && dData.off) {
       stateClass = 'is-off';
       contentHtml = `<span class="cal-shift-text is-empty-txt">⛔ Nghỉ</span>`;
+      cellTitle = `Ngày ${d}/${mo}: Nghỉ ca${dData.note ? ' · ' + dData.note : ''}`;
+    } else if (calendarMoneyMode === 'cumulative' && dayInfo.cumulativeRounded > 0 && (!isCurrentMonthNow || d <= todayDate)) {
+      contentHtml = `<span class="cal-money-line is-cumulative" style="opacity:0.6;">${escapeHtml(fmtCompactVND(dayInfo.cumulativeRounded))}</span>`;
     }
 
+    const iconsHtml = (isBestDay || dData?.note)
+      ? `<span class="cal-cell-icons">${isBestDay ? '<span class="cal-best-icon" title="Ngày thu nhập cao nhất tháng">🏆</span>' : ''}${dData?.note ? `<span class="cal-note-dot" title="${escapeHtml(dData.note)}"></span>` : ''}</span>`
+      : '';
+
     html += `
-      <button type="button" class="cal-cell ${stateClass} ${isToday ? 'is-today' : ''}" data-cal-day="${d}" aria-label="Ngày ${d}/${mo}">
+      <button type="button" class="cal-cell ${stateClass} ${isToday ? 'is-today' : ''} ${isBestDay ? 'is-best-day' : ''}" data-cal-day="${d}" title="${escapeHtml(cellTitle)}" aria-label="Ngày ${d}/${mo}">
         <div class="cal-cell-top">
           <span class="cal-day-num ${dow === 0 ? 'is-sun' : ''}">${d}</span>
-          ${dData?.note ? `<span class="cal-note-dot" title="${escapeHtml(dData.note)}"></span>` : ''}
+          ${iconsHtml}
         </div>
         ${contentHtml}
       </button>
@@ -835,8 +1013,9 @@ function getChartThemeColors() {
   };
 }
 
-function updateAnalytics(rec, res) {
+function updateAnalytics(rec, res, timelineOverride = null) {
   updateGoalPlanner(rec);
+  const timeline = timelineOverride || calculateDailyTimeline(rec, state.currentMonth);
 
   const regularMoney = Math.max(0, res.workingSalaryRounded - res.otMoneyRounded);
   const otMoney = res.otMoneyRounded;
@@ -849,9 +1028,134 @@ function updateAnalytics(rec, res) {
   const hasPieData = (regularMoney + otMoney + allowMoney) > 0;
   $('pieEmptyState').classList.toggle('hidden', hasPieData);
 
+  const hasDailyData = timeline.loggedWorkDays > 0 && timeline.totalCalendarWorkRounded > 0;
+  $('dailyChartEmptyState')?.classList.toggle('hidden', hasDailyData);
+  const dailyBadge = $('dailyChartSummaryBadge');
+  if (dailyBadge) {
+    dailyBadge.textContent = hasDailyData
+      ? `Lũy kế: ${fmtVND(timeline.totalCalendarWorkRounded)}`
+      : fmtVND(0);
+  }
+
   if (typeof window.Chart !== 'undefined') {
     renderPieChart([regularMoney, otMoney, allowMoney], hasPieData);
+    renderDailyCumulativeChart(timeline, hasDailyData);
     renderHistoryTrendChart();
+  }
+}
+
+function renderDailyCumulativeChart(timeline, hasData) {
+  const ctx = $('dailyCumulativeChart');
+  if (!ctx) return;
+  const colors = getChartThemeColors();
+
+  const labels = timeline.days.map(d => `${d.day}`);
+  const dailyVals = hasData ? timeline.days.map(d => d.totalRounded) : [];
+  const cumVals = hasData ? timeline.days.map(d => d.cumulativeRounded) : [];
+  const barColors = hasData
+    ? timeline.days.map(d => (d.otRounded > 0 ? 'rgba(217, 119, 6, 0.78)' : 'rgba(37, 99, 235, 0.68)'))
+    : [];
+
+  if (dailyChartInstance) {
+    dailyChartInstance.data.labels = labels;
+    dailyChartInstance.data.datasets[0].data = cumVals;
+    dailyChartInstance.data.datasets[1].data = dailyVals;
+    dailyChartInstance.data.datasets[1].backgroundColor = barColors;
+    dailyChartInstance.options.scales.x.ticks.color = colors.text;
+    dailyChartInstance.options.scales.yCum.ticks.color = colors.text;
+    dailyChartInstance.options.scales.yCum.grid.color = colors.grid;
+    dailyChartInstance.options.plugins.legend.labels.color = colors.text;
+    dailyChartInstance.$timelineRef = timeline;
+    dailyChartInstance.update();
+  } else {
+    dailyChartInstance = new window.Chart(ctx, {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [
+          {
+            type: 'line',
+            label: 'Lũy kế tiền công',
+            data: cumVals,
+            yAxisID: 'yCum',
+            borderColor: '#059669',
+            backgroundColor: 'rgba(5, 150, 105, 0.14)',
+            borderWidth: 2.5,
+            fill: true,
+            tension: 0.25,
+            pointRadius: 0,
+            pointHoverRadius: 5,
+            pointHoverBackgroundColor: '#059669',
+            order: 1
+          },
+          {
+            type: 'bar',
+            label: 'Tiền công trong ngày',
+            data: dailyVals,
+            yAxisID: 'yDay',
+            backgroundColor: barColors,
+            borderRadius: 4,
+            maxBarThickness: 18,
+            order: 2
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: {
+            position: 'bottom',
+            labels: { color: colors.text, boxWidth: 12, padding: 14, font: { family: 'Be Vietnam Pro', weight: '600' } }
+          },
+          tooltip: {
+            callbacks: {
+              title: (items) => {
+                if (!items.length) return '';
+                const tl = items[0].chart.$timelineRef || timeline;
+                const d = tl.days[items[0].dataIndex];
+                if (!d) return '';
+                return `Ngày ${d.day}/${tl.mo}/${tl.yr}${d.hasWork ? ` (${d.totalHours.toFixed(1)}h${d.otHours > 0 ? ` · ${d.otHours.toFixed(1)}h OT` : ''})` : ''}`;
+              },
+              label: (item) => {
+                if (item.datasetIndex === 0) return ` Lũy kế: ${fmtVND(item.raw)}`;
+                return ` Trong ngày: +${fmtVND(item.raw)}`;
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            grid: { display: false },
+            ticks: {
+              color: colors.text,
+              maxRotation: 0,
+              autoSkip: true,
+              maxTicksLimit: 16,
+              font: { family: 'Be Vietnam Pro', size: 11 }
+            }
+          },
+          yCum: {
+            type: 'linear',
+            position: 'left',
+            beginAtZero: true,
+            grid: { color: colors.grid },
+            ticks: {
+              color: colors.text,
+              callback: (v) => fmtCompactVND(v)
+            }
+          },
+          yDay: {
+            type: 'linear',
+            position: 'right',
+            beginAtZero: true,
+            display: false
+          }
+        }
+      }
+    });
+    dailyChartInstance.$timelineRef = timeline;
   }
 }
 
@@ -1050,10 +1354,21 @@ function switchTab(tabName) {
     $(`nav-desktop-${t}`)?.classList.toggle('is-active', t === tabName);
     $(`nav-mobile-${t}`)?.classList.toggle('is-active', t === tabName);
   });
+
+  const rec = state.monthsData[state.currentMonth];
+  if (rec) {
+    const res = calculateMonth(rec, state.currentMonth);
+    const timeline = calculateDailyTimeline(rec, state.currentMonth);
+    renderDailyMotivation(rec, res, timeline);
+  } else {
+    $('dailyMotivationCard')?.classList.toggle('hidden', tabName !== 'dashboard' && tabName !== 'calendar');
+  }
+
   updateWorkspaceHeading();
   if (tabName === 'analytics') {
     setTimeout(() => {
       if (pieChartInstance) pieChartInstance.resize();
+      if (dailyChartInstance) dailyChartInstance.resize();
       if (trendChartInstance) trendChartInstance.resize();
     }, 30);
   }
@@ -1297,11 +1612,25 @@ function bindEvents() {
     });
   });
 
+  // Daily Motivation card quick check-in actions
+  $('dailyMotivationCard')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-quick-today]');
+    if (btn) quickCheckInToday(btn.dataset.quickToday);
+  });
+
   // Calendar grid delegation & actions
   $('calendarGrid').addEventListener('click', (e) => {
     const cell = e.target.closest('[data-cal-day]');
     if (cell) openDayModal(Number(cell.dataset.calDay));
   });
+  [$('calMoneyDailyBtn'), $('calMoneyCumBtn')].forEach(btn => {
+    btn?.addEventListener('click', () => {
+      calendarMoneyMode = btn.dataset.calMoney;
+      localStorage.setItem('DOBEST_CAL_MONEY_MODE', calendarMoneyMode);
+      renderCalendar();
+    });
+  });
+  $('btnGotoCalendarFromChart')?.addEventListener('click', () => switchTab('calendar'));
   $('btnQuickFillDay').addEventListener('click', () => quickFillFullMonth('day'));
   $('btnQuickFillNight').addEventListener('click', () => quickFillFullMonth('night'));
   $('btnSyncViewSalary').addEventListener('click', () => syncCalendarToSalary(true));
