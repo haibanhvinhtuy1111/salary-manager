@@ -1,15 +1,19 @@
-// Safe Firebase Realtime Database sync layer.
+// Safe Firebase Auth + Multi-User Realtime Database sync layer.
 // Preserves the EXACT existing database paths and JSON schema:
 //   - employees/{empId}: fullName
 //   - users/{empId}/salaryState: { currentMonth, monthsData: { [YYYY-MM]: MonthRecord } }
 //
-// Safety improvements over V6.1:
-// 1. Uses targeted month-level updates (`update({ currentMonth, ['monthsData/' + month]: rec })`)
-//    instead of replacing the entire `salaryState` tree — prevents cross-month / multi-device overwrite.
-// 2. Uses targeted employee updates (`employees/{empId}`) instead of overwriting all `employees`.
+// Security & Multi-User additions (V7.1):
+//   - admins/{uid}: true
+//   - accountLinks/{uid}: { empId, email, displayName, approvedAt, approvedBy }
+//   - accessRequests/{uid}: { uid, email, displayName, photoURL, requestedEmpId, requestedName, requestedAt }
+//
+// Safety guarantees:
+// 1. Targeted month-level updates (`update({ currentMonth, ['monthsData/' + month]: rec })`).
+// 2. Targeted employee name updates (`employees/{empId}`), skipping empty writes.
 // 3. Captures exact (empId, monthKey, snapshot) per pending save so fast switching never cross-writes.
 // 4. Monitors `.info/connected` and auto-retries pending writes on reconnect.
-// 5. Keeps read-only localStorage backup cache for offline viewing without ever clobbering cloud data.
+// 5. User-scoped localStorage cache cleared on sign-out so shared devices never leak salary data.
 
 export const FIREBASE_CONFIG = {
   apiKey: "AIzaSyCG3yTbJ9Yn2wE0dCFAl9RS0NfuarNkziU",
@@ -21,34 +25,215 @@ export const FIREBASE_CONFIG = {
   appId: "1:948662571594:web:2e6f74cf3368f0dd718cb3"
 };
 
-const CACHE_PREFIX = 'DOBEST_SAFE_CACHE_V1_';
+const LEGACY_CACHE_PREFIX = 'DOBEST_SAFE_CACHE_V1_';
+const CACHE_PREFIX = 'DOBEST_SAFE_CACHE_V2_';
 
 function deepCloneSafe(obj) {
   return JSON.parse(JSON.stringify(obj));
 }
 
-function readLocalCache(key) {
+function readLocalCache(uid, key) {
+  if (!uid) return null;
   try {
-    const raw = localStorage.getItem(CACHE_PREFIX + key);
+    const raw = localStorage.getItem(`${CACHE_PREFIX}${uid}_${key}`);
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
   }
 }
 
-function writeLocalCache(key, data) {
+function writeLocalCache(uid, key, data) {
+  if (!uid) return;
   try {
-    localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(data));
+    localStorage.setItem(`${CACHE_PREFIX}${uid}_${key}`, JSON.stringify(data));
   } catch {
     // Ignore quota errors
   }
 }
 
+export function clearAllSensitiveLocalCaches() {
+  try {
+    const keysToRemove = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (
+        k &&
+        (k.startsWith(CACHE_PREFIX) ||
+          k.startsWith(LEGACY_CACHE_PREFIX) ||
+          k === 'DOBEST_CURRENT_EMP')
+      ) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function buildDatabaseRulesJson(adminEmail) {
+  const normalizedEmail = (adminEmail || 'THAY_BANG_EMAIL_ADMIN@gmail.com')
+    .trim()
+    .toLowerCase()
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'");
+
+  const isAdminExpr =
+    `auth != null && (` +
+    `root.child('admins').child(auth.uid).val() === true || ` +
+    `(auth.token.email_verified === true && auth.token.email === '${normalizedEmail}')` +
+    `)`;
+
+  const rulesObj = {
+    rules: {
+      '.read': false,
+      '.write': false,
+
+      admins: {
+        '.read': isAdminExpr,
+        '.write': isAdminExpr,
+        $uid: {
+          '.read': 'auth != null && auth.uid === $uid',
+          '.validate': 'newData.isBoolean()'
+        }
+      },
+
+      accountLinks: {
+        '.read': isAdminExpr,
+        '.write': isAdminExpr,
+        $uid: {
+          '.read': 'auth != null && auth.uid === $uid',
+          '.validate': "newData.hasChildren(['empId'])",
+          empId: {
+            '.validate': 'newData.isString() && newData.val().length >= 1 && newData.val().length <= 40'
+          },
+          email: {
+            '.validate': 'newData.isString() && newData.val().length <= 160'
+          },
+          displayName: {
+            '.validate': 'newData.isString() && newData.val().length <= 120'
+          },
+          approvedAt: {
+            '.validate': 'newData.isNumber()'
+          },
+          approvedBy: {
+            '.validate': 'newData.isString() && newData.val().length <= 160'
+          },
+          $other: {
+            '.validate': false
+          }
+        }
+      },
+
+      accessRequests: {
+        '.read': isAdminExpr,
+        '.write': isAdminExpr,
+        $uid: {
+          '.read': 'auth != null && auth.uid === $uid',
+          '.write': 'auth != null && auth.uid === $uid',
+          '.validate': "newData.hasChildren(['uid', 'email', 'requestedEmpId', 'requestedName', 'requestedAt'])",
+          uid: {
+            '.validate': 'newData.isString() && newData.val() === auth.uid'
+          },
+          email: {
+            '.validate': 'newData.isString() && auth.token.email != null && newData.val() === auth.token.email && newData.val().length <= 160'
+          },
+          displayName: {
+            '.validate': 'newData.isString() && newData.val().length <= 120'
+          },
+          photoURL: {
+            '.validate': 'newData.isString() && newData.val().length <= 500'
+          },
+          requestedEmpId: {
+            '.validate': 'newData.isString() && newData.val().length >= 1 && newData.val().length <= 40'
+          },
+          requestedName: {
+            '.validate': 'newData.isString() && newData.val().length >= 1 && newData.val().length <= 120'
+          },
+          requestedAt: {
+            '.validate': 'newData.isNumber()'
+          },
+          $other: {
+            '.validate': false
+          }
+        }
+      },
+
+      employees: {
+        '.read': isAdminExpr,
+        '.write': isAdminExpr,
+        $empId: {
+          '.read': "auth != null && root.child('accountLinks').child(auth.uid).child('empId').val() === $empId",
+          '.write': "auth != null && root.child('accountLinks').child(auth.uid).child('empId').val() === $empId && newData.exists()",
+          '.validate': 'newData.isString() && newData.val().length >= 1 && newData.val().length <= 120'
+        }
+      },
+
+      users: {
+        '.read': isAdminExpr,
+        '.write': isAdminExpr,
+        $empId: {
+          '.read': "auth != null && root.child('accountLinks').child(auth.uid).child('empId').val() === $empId",
+          '.write': "auth != null && root.child('accountLinks').child(auth.uid).child('empId').val() === $empId && newData.exists()",
+          salaryState: {
+            currentMonth: {
+              '.validate': 'newData.isString() && newData.val().matches(/^\\d{4}-\\d{2}$/)'
+            },
+            monthsData: {
+              $monthKey: {
+                '.validate': "$monthKey.matches(/^\\d{4}-\\d{2}$/) && newData.child('baseSalary').isNumber()"
+              }
+            }
+          }
+        }
+      }
+    }
+  };
+
+  return JSON.stringify(rulesObj, null, 2);
+}
+
+export function formatAuthError(err) {
+  const code = err?.code || '';
+  if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
+    return 'Chưa bật Đăng nhập Google trên Firebase Console. Vào Authentication → Sign-in method → bật nhà cung cấp Google.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    const host = window.location.hostname || 'tên miền hiện tại';
+    return `Tên miền "${host}" chưa được cấp phép. Vào Firebase Console → Authentication → Settings → Authorized domains và thêm "${host}".`;
+  }
+  if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+    return 'Bạn đã đóng cửa sổ đăng nhập Google. Bấm lại để tiếp tục.';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Trình duyệt đã chặn cửa sổ đăng nhập. Vui lòng cho phép popup hoặc mở bằng Chrome/Safari.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Không có kết nối mạng. Vui lòng kiểm tra Wi-Fi/4G và thử lại.';
+  }
+  if (code === 'auth/account-exists-with-different-credential') {
+    return 'Email này đã được đăng ký với phương thức đăng nhập khác.';
+  }
+  return err?.message || 'Đăng nhập Google thất bại. Vui lòng thử lại.';
+}
+
+export function isPermissionDeniedError(err) {
+  const code = String(err?.code || '').toUpperCase();
+  const msg = String(err?.message || '').toLowerCase();
+  return code.includes('PERMISSION_DENIED') || msg.includes('permission_denied') || msg.includes('permission denied');
+}
+
+export function detectEmbeddedWebView() {
+  const ua = navigator.userAgent || '';
+  return /Zalo|FBAN|FBAV|FB_IAB|Instagram|Line\/|MicroMessenger/i.test(ua);
+}
+
 export class FirebaseSyncService {
-  constructor({ onStatusChange, onEmployeesChange }) {
+  constructor({ onStatusChange }) {
     this.onStatusChange = onStatusChange || (() => {});
-    this.onEmployeesChange = onEmployeesChange || (() => {});
     this.db = null;
+    this.auth = null;
+    this.currentUser = null;
     this.connected = false;
     this.lastSyncedAt = null;
 
@@ -57,21 +242,224 @@ export class FirebaseSyncService {
     // Pending debounced employee name writes keyed by empId
     this.pendingEmpSaves = new Map();
     this.retryQueue = [];
-    this.activeEmpNameEdit = null;
+
+    // Track active RTDB listeners for clean teardown on logout / role change
+    this._activeListeners = [];
+    this._authUnsub = null;
   }
 
-  init() {
-    if (typeof window.firebase === 'undefined') {
+  get currentUid() {
+    return this.currentUser ? this.currentUser.uid : null;
+  }
+
+  initSDK() {
+    if (typeof window.firebase === 'undefined' || typeof window.firebase.auth !== 'function') {
       this.onStatusChange('offline', 'Không tải được Firebase SDK');
       return false;
     }
     if (!window.firebase.apps.length) {
       window.firebase.initializeApp(FIREBASE_CONFIG);
     }
+    this.auth = window.firebase.auth();
     this.db = window.firebase.database();
+    return true;
+  }
 
-    // Monitor real-time Firebase connection status
-    this.db.ref('.info/connected').on('value', (snap) => {
+  watchAuthState(onAuthUserChange, onRedirectError) {
+    if (!this.auth) return false;
+
+    this.auth.getRedirectResult().catch((err) => {
+      if (onRedirectError) onRedirectError(err);
+    });
+
+    if (this._authUnsub) {
+      this._authUnsub();
+      this._authUnsub = null;
+    }
+
+    this._authUnsub = this.auth.onAuthStateChanged((user) => {
+      this.currentUser = user || null;
+      if (onAuthUserChange) onAuthUserChange(this.currentUser);
+    });
+    return true;
+  }
+
+  async signInWithGoogle() {
+    if (!this.auth) throw new Error('Firebase Auth chưa khởi tạo');
+    const provider = new window.firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    try {
+      const result = await this.auth.signInWithPopup(provider);
+      return result.user;
+    } catch (err) {
+      const code = err?.code || '';
+      if (code === 'auth/popup-blocked' || code === 'auth/operation-not-supported-in-this-environment') {
+        await this.auth.signInWithRedirect(provider);
+        return null;
+      }
+      throw err;
+    }
+  }
+
+  async signOut() {
+    this.flushAll();
+    this.clearPendingQueues();
+    this.detachAllListeners();
+    clearAllSensitiveLocalCaches();
+    this.currentUser = null;
+    if (this.auth) {
+      await this.auth.signOut();
+    }
+  }
+
+  clearPendingQueues() {
+    for (const entry of this.pendingMonthSaves.values()) {
+      clearTimeout(entry.timer);
+    }
+    this.pendingMonthSaves.clear();
+    for (const entry of this.pendingEmpSaves.values()) {
+      clearTimeout(entry.timer);
+    }
+    this.pendingEmpSaves.clear();
+    this.retryQueue = [];
+  }
+
+  _subscribe(ref, eventType, callback, cancelCallback) {
+    ref.on(eventType, callback, cancelCallback);
+    this._activeListeners.push({ ref, eventType, callback });
+  }
+
+  detachAllListeners() {
+    this._activeListeners.forEach(({ ref, eventType, callback }) => {
+      try {
+        ref.off(eventType, callback);
+      } catch {
+        // Ignore teardown errors
+      }
+    });
+    this._activeListeners = [];
+  }
+
+  // Probe unauthenticated REST read to detect if RTDB rules are still public vs locked private.
+  async checkDatabasePrivacy(timeoutMs = 4500) {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    try {
+      const url = `${FIREBASE_CONFIG.databaseURL}/employees.json?shallow=true`;
+      const res = await fetch(url, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: controller ? controller.signal : undefined
+      });
+      if (res.status === 401 || res.status === 403) return 'private';
+      if (res.ok) return 'public';
+      return 'unknown';
+    } catch {
+      return 'unknown';
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  // Resolve the signed-in user's role strictly according to Firebase RTDB rules.
+  async resolveUserAccess(user) {
+    if (!this.db || !user) {
+      return { role: 'signed_out', dbPrivacy: 'unknown' };
+    }
+
+    const dbPrivacy = await this.checkDatabasePrivacy();
+
+    // If the database rules are STILL public (user hasn't pasted the new rules yet),
+    // keep the app usable as setup mode without auto-writing /admins, and surface a warning banner.
+    if (dbPrivacy === 'public') {
+      return {
+        role: 'admin',
+        isPublicSetupMode: true,
+        dbPrivacy: 'public',
+        linkedEmpId: null,
+        pendingRequest: null
+      };
+    }
+
+    // Database is private (or probe uncertain) -> verify Admin access first.
+    try {
+      const adminsSnap = await this.db.ref('admins').once('value');
+      const adminsVal = adminsSnap.val() || {};
+
+      // Persist bootstrap admin UID cleanly once rules confirm admin write permission.
+      if (adminsVal[user.uid] !== true) {
+        this.db.ref(`admins/${user.uid}`).set(true).catch(() => {});
+      }
+
+      let linkedEmpId = null;
+      try {
+        const selfLinkSnap = await this.db.ref(`accountLinks/${user.uid}`).once('value');
+        linkedEmpId = selfLinkSnap.val()?.empId || null;
+      } catch {
+        // Optional
+      }
+
+      writeLocalCache(user.uid, 'meta', { role: 'admin', linkedEmpId });
+      return {
+        role: 'admin',
+        isPublicSetupMode: false,
+        dbPrivacy: dbPrivacy === 'unknown' ? 'private' : dbPrivacy,
+        linkedEmpId,
+        pendingRequest: null
+      };
+    } catch (err) {
+      if (!isPermissionDeniedError(err)) {
+        // Network/offline error -> check cached role for offline viewing
+        const cachedMeta = readLocalCache(user.uid, 'meta');
+        if (cachedMeta && (cachedMeta.role === 'admin' || cachedMeta.role === 'member')) {
+          return {
+            role: cachedMeta.role,
+            isPublicSetupMode: false,
+            dbPrivacy: 'unknown',
+            linkedEmpId: cachedMeta.linkedEmpId || null,
+            offlineCached: true,
+            pendingRequest: null
+          };
+        }
+        throw err;
+      }
+    }
+
+    // Not an Admin -> check if Admin has linked this UID to an employee profile.
+    const linkSnap = await this.db.ref(`accountLinks/${user.uid}`).once('value');
+    const linkVal = linkSnap.val();
+    if (linkVal && linkVal.empId) {
+      writeLocalCache(user.uid, 'meta', { role: 'member', linkedEmpId: linkVal.empId });
+      return {
+        role: 'member',
+        isPublicSetupMode: false,
+        dbPrivacy: 'private',
+        linkedEmpId: linkVal.empId,
+        linkData: linkVal,
+        pendingRequest: null
+      };
+    }
+
+    // Not approved yet -> check if user already submitted an access request.
+    let pendingRequest = null;
+    try {
+      const reqSnap = await this.db.ref(`accessRequests/${user.uid}`).once('value');
+      pendingRequest = reqSnap.val() || null;
+    } catch {
+      pendingRequest = null;
+    }
+
+    return {
+      role: 'unapproved',
+      isPublicSetupMode: false,
+      dbPrivacy: 'private',
+      linkedEmpId: null,
+      pendingRequest
+    };
+  }
+
+  _startConnectionMonitor() {
+    this._subscribe(this.db.ref('.info/connected'), 'value', (snap) => {
       const isConnected = !!snap.val();
       this.connected = isConnected;
       if (isConnected) {
@@ -83,32 +471,208 @@ export class FirebaseSyncService {
         this.onStatusChange('offline', 'Mất kết nối mạng');
       }
     });
-
-    // Subscribe to employees list safely
-    this.db.ref('employees').on('value', (snap) => {
-      if (this.pendingEmpSaves.size > 0) return;
-      let list;
-      if (snap.exists()) {
-        list = snap.val() || {};
-      } else {
-        list = { 'DB0351': 'Phạm Ngọc Hải 范玉海' };
-        this.db.ref('employees').update(list).catch(() => {});
-      }
-      writeLocalCache('employees', list);
-      this.onEmployeesChange(list, true);
-    }, () => {
-      this.onStatusChange('error', 'Lỗi đọc danh sách NS');
-    });
-
-    return true;
   }
 
+  startAdminSession({ onEmployeesChange, onAccessRequestsChange, onAccountLinksChange, onAdminsChange }) {
+    this.detachAllListeners();
+    if (!this.db) return;
+
+    this._startConnectionMonitor();
+
+    // 1. Subscribe to full employees list
+    this._subscribe(
+      this.db.ref('employees'),
+      'value',
+      (snap) => {
+        if (this.pendingEmpSaves.size > 0) return;
+        let list;
+        if (snap.exists()) {
+          list = snap.val() || {};
+        } else {
+          list = { DB0351: 'Phạm Ngọc Hải 范玉海' };
+          this.db.ref('employees').update(list).catch(() => {});
+        }
+        writeLocalCache(this.currentUid, 'employees', list);
+        if (onEmployeesChange) onEmployeesChange(list, true);
+      },
+      () => {
+        this.onStatusChange('error', 'Lỗi đọc danh sách NS');
+      }
+    );
+
+    // 2. Subscribe to pending access requests
+    this._subscribe(
+      this.db.ref('accessRequests'),
+      'value',
+      (snap) => {
+        if (onAccessRequestsChange) onAccessRequestsChange(snap.val() || {});
+      },
+      () => {}
+    );
+
+    // 3. Subscribe to approved member links
+    this._subscribe(
+      this.db.ref('accountLinks'),
+      'value',
+      (snap) => {
+        if (onAccountLinksChange) onAccountLinksChange(snap.val() || {});
+      },
+      () => {}
+    );
+
+    // 4. Subscribe to admins list
+    this._subscribe(
+      this.db.ref('admins'),
+      'value',
+      (snap) => {
+        if (onAdminsChange) onAdminsChange(snap.val() || {});
+      },
+      () => {}
+    );
+  }
+
+  startMemberSession(empId, { onEmployeesChange, onLinkChanged, onAccessRevoked }) {
+    this.detachAllListeners();
+    if (!this.db || !this.currentUid || !empId) return;
+
+    this._startConnectionMonitor();
+
+    // 1. Subscribe ONLY to this member's own employee name node (strictly enforced by RTDB Rules)
+    this._subscribe(
+      this.db.ref(`employees/${empId}`),
+      'value',
+      (snap) => {
+        if (this.pendingEmpSaves.size > 0) return;
+        const name = snap.exists() ? snap.val() : (this.currentUser?.displayName || empId);
+        const list = { [empId]: name };
+        writeLocalCache(this.currentUid, 'employees', list);
+        if (onEmployeesChange) onEmployeesChange(list, true);
+      },
+      () => {
+        this.onStatusChange('error', 'Không có quyền đọc hồ sơ');
+      }
+    );
+
+    // 2. Watch own accountLink for real-time revocation or empId reassignment
+    this._subscribe(
+      this.db.ref(`accountLinks/${this.currentUid}`),
+      'value',
+      (snap) => {
+        const val = snap.val();
+        if (!val || !val.empId) {
+          if (onAccessRevoked) onAccessRevoked();
+        } else if (val.empId !== empId) {
+          writeLocalCache(this.currentUid, 'meta', { role: 'member', linkedEmpId: val.empId });
+          if (onLinkChanged) onLinkChanged(val);
+        }
+      },
+      () => {}
+    );
+  }
+
+  watchPendingApproval(onApproved) {
+    this.detachAllListeners();
+    if (!this.db || !this.currentUid) return;
+
+    this._subscribe(
+      this.db.ref(`accountLinks/${this.currentUid}`),
+      'value',
+      (snap) => {
+        const val = snap.val();
+        if (val && val.empId && onApproved) {
+          onApproved(val);
+        }
+      },
+      () => {}
+    );
+  }
+
+  // ---- Access Request & Admin Management Writes ----
+
+  async submitAccessRequest({ requestedEmpId, requestedName }) {
+    if (!this.db || !this.currentUser) throw new Error('Bạn chưa đăng nhập');
+    const uid = this.currentUser.uid;
+    const payload = {
+      uid,
+      email: this.currentUser.email || '',
+      displayName: (this.currentUser.displayName || requestedName || '').slice(0, 120),
+      photoURL: (this.currentUser.photoURL || '').slice(0, 500),
+      requestedEmpId: requestedEmpId.slice(0, 40),
+      requestedName: requestedName.slice(0, 120),
+      requestedAt: Date.now()
+    };
+    await this.db.ref(`accessRequests/${uid}`).set(payload);
+    return payload;
+  }
+
+  async cancelAccessRequest() {
+    if (!this.db || !this.currentUser) return;
+    await this.db.ref(`accessRequests/${this.currentUser.uid}`).remove();
+  }
+
+  async approveAccessRequest({ targetUid, empId, empName, email, displayName, createEmployeeIfMissing }) {
+    if (!this.db || !this.currentUser) throw new Error('Chưa kết nối Firebase');
+    if (createEmployeeIfMissing) {
+      await this.db.ref(`employees/${empId}`).set((empName || empId).slice(0, 120));
+    }
+    const linkPayload = {
+      empId: empId.slice(0, 40),
+      email: (email || '').slice(0, 160),
+      displayName: (displayName || empName || '').slice(0, 120),
+      approvedAt: Date.now(),
+      approvedBy: (this.currentUser.email || this.currentUser.uid).slice(0, 160)
+    };
+    await this.db.ref(`accountLinks/${targetUid}`).set(linkPayload);
+    await this.db.ref(`accessRequests/${targetUid}`).remove();
+    return linkPayload;
+  }
+
+  async rejectAccessRequest(targetUid) {
+    if (!this.db) throw new Error('Chưa kết nối Firebase');
+    await this.db.ref(`accessRequests/${targetUid}`).remove();
+  }
+
+  async updateMemberLink(targetUid, newEmpId, existingLink) {
+    if (!this.db || !this.currentUser) throw new Error('Chưa kết nối Firebase');
+    const updated = {
+      empId: newEmpId.slice(0, 40),
+      email: (existingLink?.email || '').slice(0, 160),
+      displayName: (existingLink?.displayName || '').slice(0, 120),
+      approvedAt: existingLink?.approvedAt || Date.now(),
+      approvedBy: (this.currentUser.email || this.currentUser.uid).slice(0, 160)
+    };
+    await this.db.ref(`accountLinks/${targetUid}`).set(updated);
+    return updated;
+  }
+
+  async revokeMemberAccess(targetUid) {
+    if (!this.db) throw new Error('Chưa kết nối Firebase');
+    await this.db.ref(`accountLinks/${targetUid}`).remove();
+    if (targetUid !== this.currentUid) {
+      await this.db.ref(`admins/${targetUid}`).remove().catch(() => {});
+    }
+  }
+
+  async setAdminRole(targetUid, makeAdmin) {
+    if (!this.db) throw new Error('Chưa kết nối Firebase');
+    if (!makeAdmin && targetUid === this.currentUid) {
+      throw new Error('Không thể tự gỡ quyền Quản trị của chính mình.');
+    }
+    if (makeAdmin) {
+      await this.db.ref(`admins/${targetUid}`).set(true);
+    } else {
+      await this.db.ref(`admins/${targetUid}`).remove();
+    }
+  }
+
+  // ---- Existing Cache & Salary Sync Operations (Preserved 100%) ----
+
   getCachedEmployees() {
-    return readLocalCache('employees');
+    return readLocalCache(this.currentUid, 'employees');
   }
 
   getCachedEmployeeState(empId) {
-    return readLocalCache('user_' + empId);
+    return readLocalCache(this.currentUid, 'user_' + empId);
   }
 
   async loadEmployeeState(empId) {
@@ -116,7 +680,7 @@ export class FirebaseSyncService {
     const snapshot = await this.db.ref(`users/${empId}/salaryState`).once('value');
     const val = snapshot.val();
     if (val) {
-      writeLocalCache('user_' + empId, val);
+      writeLocalCache(this.currentUid, 'user_' + empId, val);
     }
     this.lastSyncedAt = new Date();
     return val;
@@ -126,7 +690,7 @@ export class FirebaseSyncService {
   async addEmployee(safeId, fullName) {
     if (!this.db) throw new Error('Chưa kết nối Firebase');
     this.onStatusChange('loading', 'Đang thêm nhân sự...');
-    await this.db.ref(`employees/${safeId}`).set(fullName);
+    await this.db.ref(`employees/${safeId}`).set(fullName.trim().slice(0, 120));
     this.lastSyncedAt = new Date();
     this.onStatusChange('success', 'Đã lưu mây', this.lastSyncedAt);
   }
@@ -134,15 +698,19 @@ export class FirebaseSyncService {
   // Schedule debounced employee name update (targeted single key)
   scheduleEmployeeNameSave(empId, fullName, delayMs = 700) {
     if (!this.db || !empId) return;
+    const trimmed = String(fullName || '').trim();
+    if (!trimmed) return;
+
     const prev = this.pendingEmpSaves.get(empId);
     if (prev && prev.timer) clearTimeout(prev.timer);
 
+    const safeName = trimmed.slice(0, 120);
     const entry = {
       empId,
-      fullName,
+      fullName: safeName,
       timer: setTimeout(() => {
         this.pendingEmpSaves.delete(empId);
-        this._writeEmployeeName(empId, fullName);
+        this._writeEmployeeName(empId, safeName);
       }, delayMs)
     };
     this.pendingEmpSaves.set(empId, entry);
@@ -157,7 +725,7 @@ export class FirebaseSyncService {
 
     const snapshotPayload = deepCloneSafe(monthRecord);
     if (fullMonthsCache) {
-      writeLocalCache('user_' + empId, { currentMonth: monthKey, monthsData: fullMonthsCache });
+      writeLocalCache(this.currentUid, 'user_' + empId, { currentMonth: monthKey, monthsData: fullMonthsCache });
     }
 
     this.onStatusChange('loading', 'Đang lưu mây...');
@@ -183,7 +751,7 @@ export class FirebaseSyncService {
     for (const [empId, entry] of this.pendingEmpSaves.entries()) {
       clearTimeout(entry.timer);
       this.pendingEmpSaves.delete(empId);
-      this._writeEmployeeName(empId, entry.fullName);
+      this._writeEmployeeName(entry.empId, entry.fullName);
     }
   }
 
@@ -192,7 +760,7 @@ export class FirebaseSyncService {
   }
 
   _writeEmployeeName(empId, fullName) {
-    if (!this.db) return;
+    if (!this.db || !fullName) return;
     this.db.ref(`employees/${empId}`).set(fullName)
       .then(() => {
         this.lastSyncedAt = new Date();
@@ -200,7 +768,11 @@ export class FirebaseSyncService {
           this.onStatusChange('success', 'Đã lưu mây', this.lastSyncedAt);
         }
       })
-      .catch(() => {
+      .catch((err) => {
+        if (isPermissionDeniedError(err)) {
+          this.onStatusChange('error', 'Không có quyền sửa tên');
+          return;
+        }
         this.retryQueue.push({ type: 'empName', empId, fullName });
         this.onStatusChange('error', 'Chờ lưu lại khi có mạng');
       });
@@ -219,7 +791,11 @@ export class FirebaseSyncService {
           this.onStatusChange('success', 'Đã lưu mây', this.lastSyncedAt);
         }
       })
-      .catch(() => {
+      .catch((err) => {
+        if (isPermissionDeniedError(err)) {
+          this.onStatusChange('error', 'Bị từ chối quyền ghi');
+          return;
+        }
         this.retryQueue.push({ type: 'month', empId, monthKey, payload });
         this.onStatusChange('error', 'Lỗi lưu - sẽ thử lại');
       });
@@ -228,7 +804,7 @@ export class FirebaseSyncService {
   _drainRetryQueue() {
     if (this.retryQueue.length === 0) return;
     const items = this.retryQueue.splice(0, this.retryQueue.length);
-    items.forEach(item => {
+    items.forEach((item) => {
       if (item.type === 'month') {
         this._writeMonth(item.empId, item.monthKey, item.payload);
       } else if (item.type === 'empName') {

@@ -24,7 +24,12 @@ import {
   csvCell
 } from './calculator.js';
 
-import { FirebaseSyncService } from './firebase-sync.js';
+import {
+  FirebaseSyncService,
+  buildDatabaseRulesJson,
+  formatAuthError,
+  detectEmbeddedWebView
+} from './firebase-sync.js';
 
 // ==========================================================================
 // Inline SVG Icons (avoiding repeated full-DOM lucide rescans on updates)
@@ -55,6 +60,19 @@ let dataReady = false;       // true once data for currentEmpId is loaded from F
 let isOfflineFallback = false;
 let loadToken = 0;
 
+// Auth, Role & Admin Management State
+let authUser = null;
+let authRole = 'signed_out'; // 'signed_out' | 'unapproved' | 'member' | 'admin'
+let dbPrivacyStatus = 'unknown'; // 'private' | 'public' | 'unknown'
+let linkedEmpId = null;
+let pendingAccessRequest = null;
+let adminRequestsMap = {};
+let adminLinksMap = {};
+let adminUidsMap = {};
+let currentAdminTab = 'requests';
+let authGeneration = 0;
+let offlineFallbackTimer = null;
+
 let selectedCalendarDay = null;
 let modalMarkedOff = false;
 let confirmCallback = null;
@@ -65,9 +83,41 @@ let trendChartInstance = null;
 let syncService = null;
 
 // ==========================================================================
-// Helpers: DOM, Toast, Confirm, Theme
+// Helpers: DOM, Toast, Confirm, Theme, Avatar
 // ==========================================================================
 const $ = (id) => document.getElementById(id);
+
+function renderAvatar(el, { photoURL, displayName, email }) {
+  if (!el) return;
+  const initial = ((displayName || email || 'U').trim()[0] || 'U').toUpperCase();
+  el.textContent = initial;
+  if (photoURL && typeof photoURL === 'string' && photoURL.startsWith('https://')) {
+    const img = document.createElement('img');
+    img.src = photoURL;
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';
+    img.onerror = () => {
+      el.textContent = initial;
+    };
+    el.textContent = '';
+    el.appendChild(img);
+  }
+}
+
+async function copyTextToClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    return true;
+  }
+}
 
 function showToast(message, tone = 'emerald') {
   const stack = $('toastStack');
@@ -99,9 +149,13 @@ function closeConfirm() {
 
 function updateThemeUI() {
   const isDark = document.documentElement.classList.contains('dark');
-  $('themeIconDesktop').innerHTML = isDark ? SVG_SUN : SVG_MOON;
-  $('themeIconMobile').innerHTML = isDark ? SVG_SUN : SVG_MOON;
-  $('themeLabelDesktop').textContent = isDark ? 'Chế độ Sáng' : 'Chế độ Tối';
+  const iconHtml = isDark ? SVG_SUN : SVG_MOON;
+  const labelText = isDark ? 'Chế độ Sáng' : 'Chế độ Tối';
+  if ($('themeIconDesktop')) $('themeIconDesktop').innerHTML = iconHtml;
+  if ($('themeIconMobile')) $('themeIconMobile').innerHTML = iconHtml;
+  if ($('themeIconAuth')) $('themeIconAuth').innerHTML = iconHtml;
+  if ($('themeLabelDesktop')) $('themeLabelDesktop').textContent = labelText;
+  if ($('themeLabelAuth')) $('themeLabelAuth').textContent = labelText;
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0f1623' : '#1d4ed8');
 }
@@ -130,7 +184,8 @@ function updateSyncUI(status, text, lastSyncedAt) {
   if (lastSyncedAt instanceof Date) {
     const hh = String(lastSyncedAt.getHours()).padStart(2, '0');
     const mm = String(lastSyncedAt.getMinutes()).padStart(2, '0');
-    $('syncTimeDesktop').textContent = `Đồng bộ lúc ${hh}:${mm}`;
+    const privacyTag = dbPrivacyStatus === 'private' ? '🔒 Private · ' : '';
+    $('syncTimeDesktop').textContent = `${privacyTag}Lúc ${hh}:${mm}`;
   } else if (status === 'offline') {
     $('syncTimeDesktop').textContent = 'Tự động lưu lại khi có mạng';
   } else if (status === 'loading') {
@@ -223,7 +278,18 @@ function buildInputTables() {
 // ==========================================================================
 // Employee & Month Management
 // ==========================================================================
+function updateMemberEmpBadges() {
+  const empName = employeesList[currentEmpId] || authUser?.displayName || currentEmpId;
+  const label = `${currentEmpId} · ${shortName(empName)}`;
+  if ($('memberEmpTextDesktop')) $('memberEmpTextDesktop').textContent = label;
+  if ($('memberEmpTextMobile')) $('memberEmpTextMobile').textContent = label;
+}
+
 function renderEmpDropdowns() {
+  if (authRole === 'member') {
+    updateMemberEmpBadges();
+    return;
+  }
   const optsHtml = Object.keys(employeesList).map(id => {
     const label = `${id} - ${shortName(employeesList[id])}`;
     return `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`;
@@ -236,6 +302,10 @@ function renderEmpDropdowns() {
 }
 
 function updateCurrentEmpOptionLabels() {
+  if (authRole === 'member') {
+    updateMemberEmpBadges();
+    return;
+  }
   const label = `${currentEmpId} - ${shortName(employeesList[currentEmpId])}`;
   [$('empSelector'), $('empSelectorMobile')].forEach(sel => {
     const opt = Array.from(sel.options).find(o => o.value === currentEmpId);
@@ -252,6 +322,7 @@ function updateWorkspaceHeading() {
 }
 
 function switchEmployee(id) {
+  if (authRole !== 'admin') return;
   if (!id || id === currentEmpId) return;
   if (syncService) syncService.flushAll();
   currentEmpId = id;
@@ -277,7 +348,7 @@ function switchMonth(newMonth) {
     state.monthsData[state.currentMonth] = createSmartMonthRecord(
       state.monthsData,
       state.currentMonth,
-      employeesList[currentEmpId] || 'Phạm Ngọc Hải 范玉海',
+      employeesList[currentEmpId] || authUser?.displayName || currentEmpId,
       currentEmpId
     );
     unsavedMonths.add(state.currentMonth);
@@ -331,15 +402,22 @@ async function loadEmployeeData(id) {
 }
 
 function activateOfflineFallback() {
-  if (dataReady) return; // Already loaded live from cloud
+  if (dataReady || (authRole !== 'admin' && authRole !== 'member')) return;
   isOfflineFallback = true;
   const cachedEmps = syncService ? syncService.getCachedEmployees() : null;
-  employeesList = (cachedEmps && Object.keys(cachedEmps).length > 0)
-    ? cachedEmps
-    : { [currentEmpId]: 'Phạm Ngọc Hải 范玉海' };
 
-  if (!employeesList[currentEmpId]) {
-    currentEmpId = Object.keys(employeesList)[0];
+  if (authRole === 'member' && linkedEmpId) {
+    currentEmpId = linkedEmpId;
+    const fallbackName = (cachedEmps && cachedEmps[linkedEmpId]) || authUser?.displayName || linkedEmpId;
+    employeesList = { [linkedEmpId]: fallbackName };
+  } else {
+    employeesList = (cachedEmps && Object.keys(cachedEmps).length > 0)
+      ? cachedEmps
+      : { [currentEmpId]: authUser?.displayName || 'Phạm Ngọc Hải 范玉海' };
+
+    if (!employeesList[currentEmpId]) {
+      currentEmpId = Object.keys(employeesList)[0];
+    }
   }
   renderEmpDropdowns();
 
@@ -1409,7 +1487,7 @@ function exportCSV() {
 function exportBackupJSON() {
   const payload = {
     exportedAt: new Date().toISOString(),
-    appVersion: '7.0',
+    appVersion: '7.1',
     empId: currentEmpId,
     empName: employeesList[currentEmpId] || '',
     salaryState: state
@@ -1465,9 +1543,10 @@ async function copyPayrollSummary() {
 }
 
 // ==========================================================================
-// Add Employee Modal
+// Add Employee Modal (Admin Only)
 // ==========================================================================
 function openAddEmployeeModal() {
+  if (authRole !== 'admin') return;
   $('newEmpIdInput').value = '';
   $('newEmpNameInput').value = '';
   $('addEmpError').classList.add('hidden');
@@ -1481,6 +1560,7 @@ function closeAddEmployeeModal() {
 
 async function handleAddEmployeeSubmit(e) {
   e.preventDefault();
+  if (authRole !== 'admin') return;
   const rawId = $('newEmpIdInput').value;
   const rawName = $('newEmpNameInput').value.trim();
   const errEl = $('addEmpError');
@@ -1513,15 +1593,702 @@ async function handleAddEmployeeSubmit(e) {
     showToast(`Đã thêm nhân sự ${safeId} - ${rawName}`, 'emerald');
     switchEmployee(safeId);
   } catch {
-    errEl.textContent = 'Không thể lưu lên Firebase. Kiểm tra kết nối mạng.';
+    errEl.textContent = 'Không thể lưu lên Firebase. Kiểm tra kết nối mạng hoặc quyền Quản trị.';
     errEl.classList.remove('hidden');
   }
+}
+
+// ==========================================================================
+// Authentication, Role Isolation & Access Request Flow
+// ==========================================================================
+function clearOfflineFallbackTimer() {
+  if (offlineFallbackTimer) {
+    clearTimeout(offlineFallbackTimer);
+    offlineFallbackTimer = null;
+  }
+}
+
+function resetWorkspaceState() {
+  clearOfflineFallbackTimer();
+  employeesList = {};
+  state = { currentMonth: localStorage.getItem('DOBEST_CURRENT_MONTH') || getTodayMonthKey(), monthsData: {} };
+  unsavedMonths.clear();
+  dataReady = false;
+  isInitialLoad = true;
+  isOfflineFallback = false;
+  loadToken++;
+  adminRequestsMap = {};
+  adminLinksMap = {};
+  adminUidsMap = {};
+  closeDayModal();
+  closeAddEmployeeModal();
+  closeConfirm();
+  closeAdminModal();
+}
+
+function showAuthGate(mode) {
+  $('appShell').classList.add('hidden');
+  $('authGateScreen').classList.remove('hidden');
+  $('authStateLoading').classList.toggle('hidden', mode !== 'loading');
+  $('authStateLogin').classList.toggle('hidden', mode !== 'login');
+  $('authStatePending').classList.toggle('hidden', mode !== 'pending');
+
+  if (mode === 'login') {
+    $('webviewWarning').classList.toggle('hidden', !detectEmbeddedWebView());
+  }
+}
+
+function showAuthError(msg) {
+  const box = $('authErrorBox');
+  if (!box) return;
+  if (!msg) {
+    box.textContent = '';
+    box.classList.add('hidden');
+  } else {
+    box.textContent = msg;
+    box.classList.remove('hidden');
+  }
+}
+
+function applyRoleUI() {
+  const isAdmin = authRole === 'admin';
+
+  // Account card in desktop sidebar
+  renderAvatar($('accountAvatarDesktop'), {
+    photoURL: authUser?.photoURL,
+    displayName: authUser?.displayName,
+    email: authUser?.email
+  });
+  $('accountNameDesktop').textContent = authUser?.displayName || shortName(employeesList[currentEmpId]) || 'Tài khoản';
+  $('accountEmailDesktop').textContent = authUser?.email || '';
+  const roleBadge = $('accountRoleBadgeDesktop');
+  roleBadge.textContent = isAdmin ? 'Admin' : 'NV';
+  roleBadge.classList.toggle('is-admin', isAdmin);
+
+  // Toggle admin vs member employee selectors
+  $('adminEmpBoxDesktop').classList.toggle('hidden', !isAdmin);
+  $('adminEmpWrapMobile').classList.toggle('hidden', !isAdmin);
+  $('memberEmpBadgeDesktop').classList.toggle('hidden', isAdmin);
+  $('memberEmpPillMobile').classList.toggle('hidden', isAdmin);
+
+  // Admin navigation & mobile shield button
+  $('adminNavSection').classList.toggle('hidden', !isAdmin);
+  $('btnOpenAdminMobile').classList.toggle('hidden', !isAdmin);
+
+  // Public database security alert banner (admin only)
+  $('securityWarningBanner').classList.toggle('hidden', !(isAdmin && dbPrivacyStatus === 'public'));
+
+  if (!isAdmin) {
+    updateMemberEmpBadges();
+  }
+}
+
+function showMainWorkspace() {
+  $('authGateScreen').classList.add('hidden');
+  $('appShell').classList.remove('hidden');
+  applyRoleUI();
+}
+
+function renderPendingAccessScreen() {
+  if (!authUser) return;
+  renderAvatar($('pendingUserAvatar'), {
+    photoURL: authUser.photoURL,
+    displayName: authUser.displayName,
+    email: authUser.email
+  });
+  $('pendingUserName').textContent = authUser.displayName || 'Tài khoản Google';
+  $('pendingUserEmail').textContent = authUser.email || '';
+
+  const hasPending = !!(pendingAccessRequest && pendingAccessRequest.requestedEmpId);
+  $('requestFormWrap').classList.toggle('hidden', hasPending);
+  $('requestWaitingWrap').classList.toggle('hidden', !hasPending);
+  $('reqFormError').classList.add('hidden');
+
+  if (hasPending) {
+    $('waitingEmpIdLabel').textContent = pendingAccessRequest.requestedEmpId;
+    $('waitingEmpNameLabel').textContent = pendingAccessRequest.requestedName || authUser.displayName || '';
+  } else {
+    $('reqEmpIdInput').value = '';
+    $('reqEmpNameInput').value = authUser.displayName || '';
+  }
+}
+
+async function handleGoogleSignInClick() {
+  const btn = $('btnGoogleSignIn');
+  const label = $('btnGoogleSignInLabel');
+  showAuthError('');
+  btn.disabled = true;
+  label.textContent = 'Đang mở đăng nhập Google...';
+  try {
+    await syncService.signInWithGoogle();
+  } catch (err) {
+    showAuthError(formatAuthError(err));
+  } finally {
+    btn.disabled = false;
+    label.textContent = 'Đăng nhập bằng Google';
+  }
+}
+
+async function handleSignOutClick() {
+  try {
+    await syncService.signOut();
+    showToast('Đã đăng xuất an toàn', 'emerald');
+  } catch {
+    showToast('Không thể đăng xuất, vui lòng thử lại', 'rose');
+  }
+}
+
+async function handleAccessRequestSubmit(e) {
+  e.preventDefault();
+  const rawId = $('reqEmpIdInput').value;
+  const rawName = $('reqEmpNameInput').value.trim();
+  const errEl = $('reqFormError');
+  errEl.classList.add('hidden');
+
+  const safeId = rawId.trim().toUpperCase().replace(/[.#$\/\[\]\s]/g, '');
+  if (!safeId) {
+    errEl.textContent = 'Vui lòng nhập Mã Nhân Viên hợp lệ (không chứa ký tự đặc biệt).';
+    errEl.classList.remove('hidden');
+    return;
+  }
+  if (!rawName) {
+    errEl.textContent = 'Vui lòng nhập Họ và Tên của bạn.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+
+  const submitBtn = $('btnSubmitAccessRequest');
+  submitBtn.disabled = true;
+  submitBtn.textContent = 'Đang gửi yêu cầu...';
+  try {
+    pendingAccessRequest = await syncService.submitAccessRequest({
+      requestedEmpId: safeId,
+      requestedName: rawName
+    });
+    renderPendingAccessScreen();
+    showToast('Đã gửi yêu cầu tới Quản trị viên', 'emerald');
+  } catch (err) {
+    errEl.textContent = err?.message || 'Không thể gửi yêu cầu. Vui lòng kiểm tra kết nối mạng.';
+    errEl.classList.remove('hidden');
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = 'Gửi yêu cầu cho Quản trị viên';
+  }
+}
+
+async function handleAuthUserChange(user) {
+  const myGen = ++authGeneration;
+  clearOfflineFallbackTimer();
+
+  if (!user) {
+    authUser = null;
+    authRole = 'signed_out';
+    linkedEmpId = null;
+    pendingAccessRequest = null;
+    if (syncService) syncService.detachAllListeners();
+    resetWorkspaceState();
+    showAuthError('');
+    showAuthGate('login');
+    return;
+  }
+
+  authUser = user;
+  resetWorkspaceState();
+  showAuthGate('loading');
+
+  try {
+    const access = await syncService.resolveUserAccess(user);
+    if (myGen !== authGeneration) return;
+
+    authRole = access.role;
+    dbPrivacyStatus = access.dbPrivacy;
+    linkedEmpId = access.linkedEmpId || null;
+    pendingAccessRequest = access.pendingRequest || null;
+
+    if (authRole === 'unapproved') {
+      renderPendingAccessScreen();
+      showAuthGate('pending');
+      syncService.watchPendingApproval(() => {
+        if (myGen !== authGeneration) return;
+        showToast('Quản trị viên đã duyệt tài khoản của bạn!', 'emerald');
+        handleAuthUserChange(authUser);
+      });
+      return;
+    }
+
+    if (authRole === 'admin') {
+      const savedEmp = localStorage.getItem('DOBEST_CURRENT_EMP');
+      currentEmpId = savedEmp || linkedEmpId || 'DB0351';
+      showMainWorkspace();
+
+      syncService.startAdminSession({
+        onEmployeesChange: (list) => {
+          if (myGen !== authGeneration) return;
+          employeesList = list;
+          if (!employeesList[currentEmpId]) {
+            currentEmpId = (linkedEmpId && employeesList[linkedEmpId])
+              ? linkedEmpId
+              : Object.keys(employeesList)[0];
+            localStorage.setItem('DOBEST_CURRENT_EMP', currentEmpId);
+          }
+          renderEmpDropdowns();
+          if (!$('adminModal').classList.contains('hidden')) {
+            renderPendingRequestsList();
+            renderApprovedMembersList();
+          }
+          if (isInitialLoad || isOfflineFallback) {
+            isInitialLoad = false;
+            loadEmployeeData(currentEmpId);
+          }
+        },
+        onAccessRequestsChange: (map) => {
+          if (myGen !== authGeneration) return;
+          adminRequestsMap = map || {};
+          updateAdminBadgesUI();
+          if (!$('adminModal').classList.contains('hidden')) {
+            renderPendingRequestsList();
+          }
+        },
+        onAccountLinksChange: (map) => {
+          if (myGen !== authGeneration) return;
+          adminLinksMap = map || {};
+          updateAdminBadgesUI();
+          if (!$('adminModal').classList.contains('hidden')) {
+            renderApprovedMembersList();
+          }
+        },
+        onAdminsChange: (map) => {
+          if (myGen !== authGeneration) return;
+          adminUidsMap = map || {};
+          if (!$('adminModal').classList.contains('hidden')) {
+            renderApprovedMembersList();
+          }
+        }
+      });
+
+      offlineFallbackTimer = setTimeout(() => {
+        if (myGen === authGeneration && isInitialLoad && !dataReady) {
+          activateOfflineFallback();
+        }
+      }, 4500);
+      return;
+    }
+
+    if (authRole === 'member' && linkedEmpId) {
+      currentEmpId = linkedEmpId;
+      showMainWorkspace();
+
+      syncService.startMemberSession(linkedEmpId, {
+        onEmployeesChange: (list) => {
+          if (myGen !== authGeneration) return;
+          employeesList = list;
+          renderEmpDropdowns();
+          if (isInitialLoad || isOfflineFallback) {
+            isInitialLoad = false;
+            loadEmployeeData(currentEmpId);
+          }
+        },
+        onLinkChanged: (newLink) => {
+          if (myGen !== authGeneration) return;
+          showToast(`Hồ sơ đã được cập nhật sang mã ${newLink.empId}`, 'emerald');
+          handleAuthUserChange(authUser);
+        },
+        onAccessRevoked: () => {
+          if (myGen !== authGeneration) return;
+          showToast('Quyền truy cập của bạn đã thay đổi.', 'amber');
+          handleAuthUserChange(authUser);
+        }
+      });
+
+      offlineFallbackTimer = setTimeout(() => {
+        if (myGen === authGeneration && isInitialLoad && !dataReady) {
+          activateOfflineFallback();
+        }
+      }, 4500);
+    }
+  } catch (err) {
+    if (myGen !== authGeneration) return;
+    showAuthGate('login');
+    showAuthError(formatAuthError(err));
+  }
+}
+
+// ==========================================================================
+// Admin Member & Security Modal
+// ==========================================================================
+function updateAdminBadgesUI() {
+  const reqCount = Object.keys(adminRequestsMap || {}).length;
+  const memCount = Object.keys(adminLinksMap || {}).length;
+
+  const desktopBadge = $('pendingReqBadgeDesktop');
+  if (desktopBadge) {
+    desktopBadge.textContent = String(reqCount);
+    desktopBadge.classList.toggle('hidden', reqCount === 0);
+  }
+  const mobileDot = $('pendingReqDotMobile');
+  if (mobileDot) {
+    mobileDot.classList.toggle('hidden', reqCount === 0);
+  }
+  const tabReq = $('adminTabReqCount');
+  if (tabReq) {
+    tabReq.textContent = String(reqCount);
+    tabReq.classList.toggle('has-pending', reqCount > 0);
+  }
+  const tabMem = $('adminTabMemCount');
+  if (tabMem) {
+    tabMem.textContent = String(memCount);
+  }
+}
+
+function switchAdminTab(tabName) {
+  currentAdminTab = tabName;
+  ['requests', 'members', 'security'].forEach((t) => {
+    const btn = $(`adminTabBtn${t.charAt(0).toUpperCase() + t.slice(1)}`);
+    const panel = $(`adminPanel${t.charAt(0).toUpperCase() + t.slice(1)}`);
+    if (btn) btn.classList.toggle('is-active', t === tabName);
+    if (panel) panel.classList.toggle('hidden', t !== tabName);
+  });
+
+  if (tabName === 'requests') renderPendingRequestsList();
+  else if (tabName === 'members') renderApprovedMembersList();
+  else if (tabName === 'security') updateSecurityPanelUI();
+}
+
+function openAdminModal(initialTab = null) {
+  if (authRole !== 'admin') return;
+  const hasPending = Object.keys(adminRequestsMap || {}).length > 0;
+  const targetTab = initialTab || (dbPrivacyStatus === 'public' ? 'security' : (hasPending ? 'requests' : 'members'));
+  updateAdminBadgesUI();
+  switchAdminTab(targetTab);
+  $('adminModal').classList.remove('hidden');
+}
+
+function closeAdminModal() {
+  $('adminModal')?.classList.add('hidden');
+}
+
+function formatShortTime(ts) {
+  if (!ts) return '';
+  try {
+    const d = new Date(ts);
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mi = String(d.getMinutes()).padStart(2, '0');
+    return `${dd}/${mm} lúc ${hh}:${mi}`;
+  } catch {
+    return '';
+  }
+}
+
+function renderPendingRequestsList() {
+  const container = $('pendingRequestsList');
+  if (!container) return;
+
+  const entries = Object.entries(adminRequestsMap || {}).sort(
+    (a, b) => (b[1]?.requestedAt || 0) - (a[1]?.requestedAt || 0)
+  );
+
+  if (entries.length === 0) {
+    container.innerHTML = `<div class="admin-empty">Không có yêu cầu nào đang chờ duyệt.</div>`;
+    return;
+  }
+
+  const empIds = Object.keys(employeesList).sort();
+
+  container.innerHTML = entries.map(([uid, req]) => {
+    const reqId = req.requestedEmpId || '';
+    const reqName = req.requestedName || req.displayName || '';
+    const existsInDb = !!(reqId && employeesList[reqId]);
+    const initial = ((reqName || req.email || 'U').trim()[0] || 'U').toUpperCase();
+
+    let optionsHtml = '';
+    if (reqId && !existsInDb) {
+      optionsHtml += `<option value="__NEW__:${escapeHtml(reqId)}" selected>+ Tạo mã mới: ${escapeHtml(reqId)} - ${escapeHtml(shortName(reqName))}</option>`;
+    }
+    empIds.forEach((id) => {
+      const selected = existsInDb && id === reqId ? 'selected' : '';
+      optionsHtml += `<option value="${escapeHtml(id)}" ${selected}>${escapeHtml(id)} - ${escapeHtml(shortName(employeesList[id]))}</option>`;
+    });
+
+    return `
+      <div class="admin-item-card" data-req-uid="${escapeHtml(uid)}">
+        <div class="admin-item-top">
+          <div class="account-avatar">${escapeHtml(initial)}</div>
+          <div class="admin-item-info">
+            <div class="admin-item-name">
+              <span>${escapeHtml(reqName)}</span>
+              <span class="role-pill">Xin mã: ${escapeHtml(reqId)}</span>
+            </div>
+            <div class="admin-item-sub">${escapeHtml(req.email || uid)}${req.requestedAt ? ' · ' + escapeHtml(formatShortTime(req.requestedAt)) : ''}</div>
+          </div>
+        </div>
+        <div class="admin-item-controls">
+          <select class="admin-emp-select" data-req-select="${escapeHtml(uid)}" aria-label="Chọn mã nhân sự để gắn">
+            ${optionsHtml}
+          </select>
+          <button type="button" class="btn btn-sm btn-emerald" data-approve-uid="${escapeHtml(uid)}">Duyệt</button>
+          <button type="button" class="btn btn-sm btn-danger-ghost" data-reject-uid="${escapeHtml(uid)}">Từ chối</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderApprovedMembersList() {
+  const container = $('approvedMembersList');
+  if (!container) return;
+
+  const entries = Object.entries(adminLinksMap || {}).sort(
+    (a, b) => (b[1]?.approvedAt || 0) - (a[1]?.approvedAt || 0)
+  );
+
+  if (entries.length === 0) {
+    container.innerHTML = `<div class="admin-empty">Chưa có thành viên nào khác được duyệt. Khi nhân sự đăng nhập Google và gửi yêu cầu, bạn duyệt tại tab <strong>Chờ duyệt</strong>.</div>`;
+    return;
+  }
+
+  const empIds = Object.keys(employeesList).sort();
+
+  container.innerHTML = entries.map(([uid, link]) => {
+    const isSelf = authUser && uid === authUser.uid;
+    const isTargetAdmin = adminUidsMap[uid] === true;
+    const initial = ((link.displayName || link.email || 'U').trim()[0] || 'U').toUpperCase();
+
+    const optsHtml = empIds.map((id) => {
+      const selected = id === link.empId ? 'selected' : '';
+      return `<option value="${escapeHtml(id)}" ${selected}>${escapeHtml(id)} - ${escapeHtml(shortName(employeesList[id]))}</option>`;
+    }).join('');
+    const missingOpt = (link.empId && !employeesList[link.empId])
+      ? `<option value="${escapeHtml(link.empId)}" selected>${escapeHtml(link.empId)} (chưa có tên)</option>`
+      : '';
+
+    return `
+      <div class="admin-item-card" data-member-uid="${escapeHtml(uid)}">
+        <div class="admin-item-top">
+          <div class="account-avatar">${escapeHtml(initial)}</div>
+          <div class="admin-item-info">
+            <div class="admin-item-name">
+              <span>${escapeHtml(link.displayName || link.email || uid)}</span>
+              ${isTargetAdmin ? '<span class="role-pill is-admin">Admin</span>' : '<span class="role-pill">NV</span>'}
+              ${isSelf ? '<span class="text-xs text-muted">(Bạn)</span>' : ''}
+            </div>
+            <div class="admin-item-sub">${escapeHtml(link.email || uid)}</div>
+          </div>
+        </div>
+        <div class="admin-item-controls">
+          <select class="admin-emp-select" data-member-emp-select="${escapeHtml(uid)}" aria-label="Đổi mã nhân sự liên kết">
+            ${missingOpt}${optsHtml}
+          </select>
+          ${!isSelf ? `
+            <button type="button" class="btn btn-sm btn-secondary" data-toggle-admin-uid="${escapeHtml(uid)}">
+              ${isTargetAdmin ? 'Gỡ Admin' : 'Cấp Admin'}
+            </button>
+            <button type="button" class="btn btn-sm btn-danger-ghost" data-revoke-uid="${escapeHtml(uid)}">Thu hồi</button>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function updateSecurityPanelUI() {
+  const statusBox = $('securityStatusBox');
+  const titleEl = $('securityStatusTitle');
+  const descEl = $('securityStatusDesc');
+
+  statusBox.classList.remove('is-private', 'is-public', 'is-unknown');
+  if (dbPrivacyStatus === 'private') {
+    statusBox.classList.add('is-private');
+    titleEl.textContent = '🟢 Firebase đã khóa Private an toàn';
+    descEl.textContent = 'Người lạ không thể đọc hoặc sửa dữ liệu lương. Chỉ tài khoản đã duyệt mới vào được hồ sơ của mình.';
+  } else if (dbPrivacyStatus === 'public') {
+    statusBox.classList.add('is-public');
+    titleEl.textContent = '🔴 Database hiện vẫn đang Public!';
+    descEl.textContent = 'Sao chép đoạn Rules bên dưới và dán vào Firebase Console → Realtime Database → Rules → Publish ngay.';
+  } else {
+    statusBox.classList.add('is-unknown');
+    titleEl.textContent = '⚪ Chưa xác định trạng thái Database';
+    descEl.textContent = 'Bấm "Kiểm tra lại" khi có mạng để xác minh trạng thái khóa Private.';
+  }
+
+  $('securityAdminEmail').textContent = authUser?.email || 'Chưa đăng nhập';
+  $('securityAdminUid').textContent = authUser?.uid || '—';
+  $('rulesCodePreview').value = buildDatabaseRulesJson(authUser?.email);
+}
+
+async function handleRecheckPrivacy() {
+  const btn = $('btnRecheckPrivacy');
+  btn.disabled = true;
+  btn.textContent = 'Đang kiểm tra...';
+  try {
+    dbPrivacyStatus = await syncService.checkDatabasePrivacy();
+    applyRoleUI();
+    updateSecurityPanelUI();
+    if (dbPrivacyStatus === 'private') {
+      showToast('Xác nhận: Firebase đã khóa Private an toàn!', 'emerald');
+    } else if (dbPrivacyStatus === 'public') {
+      showToast('Database vẫn đang Public — hãy dán Rules và bấm Publish', 'amber');
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Kiểm tra lại';
+  }
+}
+
+async function handleApproveRequest(targetUid) {
+  const req = adminRequestsMap[targetUid];
+  if (!req) return;
+  const selectEl = document.querySelector(`[data-req-select="${CSS.escape(targetUid)}"]`);
+  const rawVal = selectEl ? selectEl.value : '';
+  if (!rawVal) return;
+
+  const isNew = rawVal.startsWith('__NEW__:');
+  const empId = isNew ? rawVal.slice('__NEW__:'.length) : rawVal;
+
+  try {
+    await syncService.approveAccessRequest({
+      targetUid,
+      empId,
+      empName: req.requestedName || req.displayName || empId,
+      email: req.email,
+      displayName: req.displayName || req.requestedName,
+      createEmployeeIfMissing: isNew
+    });
+    showToast(`Đã duyệt ${req.email || req.requestedName} → Mã ${empId}`, 'emerald');
+  } catch (err) {
+    showToast(err?.message || 'Không thể duyệt yêu cầu. Kiểm tra Rules/mạng.', 'rose');
+  }
+}
+
+async function handleRejectRequest(targetUid) {
+  const req = adminRequestsMap[targetUid];
+  if (!req) return;
+  openConfirm({
+    title: 'Từ chối yêu cầu truy cập?',
+    message: `Từ chối tài khoản ${req.email || req.requestedName} (xin mã ${req.requestedEmpId})?`,
+    okText: 'Từ chối',
+    onConfirm: async () => {
+      try {
+        await syncService.rejectAccessRequest(targetUid);
+        showToast('Đã từ chối yêu cầu truy cập', 'amber');
+      } catch {
+        showToast('Không thể từ chối yêu cầu', 'rose');
+      }
+    }
+  });
+}
+
+async function handleRevokeMember(targetUid) {
+  const link = adminLinksMap[targetUid];
+  if (!link) return;
+  openConfirm({
+    title: 'Thu hồi quyền truy cập?',
+    message: `Tài khoản ${link.email || link.displayName} (Mã ${link.empId}) sẽ lập tức mất quyền xem/sửa dữ liệu. Dữ liệu lương của mã ${link.empId} vẫn được giữ nguyên.`,
+    okText: 'Thu hồi ngay',
+    onConfirm: async () => {
+      try {
+        await syncService.revokeMemberAccess(targetUid);
+        showToast(`Đã thu hồi quyền của ${link.email || link.empId}`, 'amber');
+      } catch {
+        showToast('Không thể thu hồi quyền', 'rose');
+      }
+    }
+  });
+}
+
+async function handleToggleMemberAdmin(targetUid) {
+  const link = adminLinksMap[targetUid];
+  const isCurrentlyAdmin = adminUidsMap[targetUid] === true;
+  openConfirm({
+    title: isCurrentlyAdmin ? 'Gỡ quyền Quản trị?' : 'Cấp quyền Quản trị (Admin)?',
+    message: isCurrentlyAdmin
+      ? `${link?.email || targetUid} sẽ trở lại quyền nhân sự thường (chỉ xem được mã ${link?.empId}).`
+      : `${link?.email || targetUid} sẽ có toàn quyền xem/sửa tất cả nhân sự và duyệt thành viên mới.`,
+    okText: isCurrentlyAdmin ? 'Gỡ Admin' : 'Cấp Admin',
+    onConfirm: async () => {
+      try {
+        await syncService.setAdminRole(targetUid, !isCurrentlyAdmin);
+        showToast(isCurrentlyAdmin ? 'Đã gỡ quyền Admin' : 'Đã cấp quyền Admin', 'emerald');
+      } catch (err) {
+        showToast(err?.message || 'Không thể cập nhật quyền Admin', 'rose');
+      }
+    }
+  });
 }
 
 // ==========================================================================
 // Event Delegation & UX Enhancements
 // ==========================================================================
 function bindEvents() {
+  // Auth Gate & Sign Out actions
+  $('btnGoogleSignIn').addEventListener('click', handleGoogleSignInClick);
+  $('btnPendingSignOut').addEventListener('click', handleSignOutClick);
+  $('btnSignOutDesktop').addEventListener('click', handleSignOutClick);
+  $('btnSignOutMobile').addEventListener('click', handleSignOutClick);
+  $('accessRequestForm').addEventListener('submit', handleAccessRequestSubmit);
+  $('btnEditAccessRequest').addEventListener('click', () => {
+    $('reqEmpIdInput').value = pendingAccessRequest?.requestedEmpId || '';
+    $('reqEmpNameInput').value = pendingAccessRequest?.requestedName || authUser?.displayName || '';
+    $('requestWaitingWrap').classList.add('hidden');
+    $('requestFormWrap').classList.remove('hidden');
+    $('reqEmpIdInput').focus();
+  });
+  $('btnCancelAccessRequest').addEventListener('click', async () => {
+    try {
+      await syncService.cancelAccessRequest();
+      pendingAccessRequest = null;
+      renderPendingAccessScreen();
+      showToast('Đã hủy yêu cầu truy cập', 'amber');
+    } catch {
+      showToast('Không thể hủy yêu cầu', 'rose');
+    }
+  });
+
+  // Admin Modal controls
+  $('btnOpenAdminDesktop').addEventListener('click', () => openAdminModal());
+  $('btnOpenAdminMobile').addEventListener('click', () => openAdminModal());
+  $('btnOpenSecurityTab').addEventListener('click', () => openAdminModal('security'));
+  $('btnCloseAdminModal').addEventListener('click', closeAdminModal);
+  $('adminModal').addEventListener('click', (e) => {
+    if (e.target === $('adminModal')) closeAdminModal();
+    const tabBtn = e.target.closest('[data-admin-tab]');
+    if (tabBtn) switchAdminTab(tabBtn.dataset.adminTab);
+
+    const approveBtn = e.target.closest('[data-approve-uid]');
+    if (approveBtn) handleApproveRequest(approveBtn.dataset.approveUid);
+
+    const rejectBtn = e.target.closest('[data-reject-uid]');
+    if (rejectBtn) handleRejectRequest(rejectBtn.dataset.rejectUid);
+
+    const revokeBtn = e.target.closest('[data-revoke-uid]');
+    if (revokeBtn) handleRevokeMember(revokeBtn.dataset.revokeUid);
+
+    const toggleAdminBtn = e.target.closest('[data-toggle-admin-uid]');
+    if (toggleAdminBtn) handleToggleMemberAdmin(toggleAdminBtn.dataset.toggleAdminUid);
+  });
+  $('approvedMembersList').addEventListener('change', async (e) => {
+    const sel = e.target.closest('[data-member-emp-select]');
+    if (!sel) return;
+    const targetUid = sel.dataset.memberEmpSelect;
+    const newEmpId = sel.value;
+    const existingLink = adminLinksMap[targetUid];
+    if (!newEmpId || !existingLink || newEmpId === existingLink.empId) return;
+    try {
+      await syncService.updateMemberLink(targetUid, newEmpId, existingLink);
+      showToast(`Đã đổi mã liên kết sang ${newEmpId}`, 'emerald');
+    } catch {
+      showToast('Không thể đổi mã liên kết', 'rose');
+      renderApprovedMembersList();
+    }
+  });
+  $('btnCopyRulesJson').addEventListener('click', async () => {
+    const text = $('rulesCodePreview').value;
+    await copyTextToClipboard(text);
+    showToast('Đã sao chép Firebase Rules — dán vào Console và bấm Publish!', 'emerald');
+  });
+  $('btnRecheckPrivacy').addEventListener('click', handleRecheckPrivacy);
+
   // Navigation tabs (both desktop sidebar & mobile bottom nav)
   document.querySelectorAll('[data-tab]').forEach(btn => {
     btn.addEventListener('click', () => switchTab(btn.dataset.tab));
@@ -1550,6 +2317,7 @@ function bindEvents() {
   // Theme & Export buttons
   $('btnThemeDesktop').addEventListener('click', toggleDarkMode);
   $('btnThemeMobile').addEventListener('click', toggleDarkMode);
+  $('btnThemeAuth').addEventListener('click', toggleDarkMode);
   $('btnExportCsvDesktop').addEventListener('click', exportCSV);
   $('btnExportCsvMobile').addEventListener('click', exportCSV);
   $('btnBackupJsonDesktop').addEventListener('click', exportBackupJSON);
@@ -1716,8 +2484,9 @@ function bindEvents() {
       closeDayModal();
       closeAddEmployeeModal();
       closeConfirm();
+      closeAdminModal();
     }
-    if (e.altKey && !e.ctrlKey && !e.metaKey) {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (authRole === 'admin' || authRole === 'member')) {
       if (e.key === '1') { e.preventDefault(); switchTab('dashboard'); }
       else if (e.key === '2') { e.preventDefault(); switchTab('calendar'); }
       else if (e.key === '3') { e.preventDefault(); switchTab('payslip'); }
@@ -1749,33 +2518,25 @@ function initApp() {
   $('monthDisplayLabel').textContent = formatMonthLabel(state.currentMonth);
 
   syncService = new FirebaseSyncService({
-    onStatusChange: (status, text, lastSyncedAt) => updateSyncUI(status, text, lastSyncedAt),
-    onEmployeesChange: (list) => {
-      employeesList = list;
-      if (!employeesList[currentEmpId]) {
-        currentEmpId = Object.keys(employeesList)[0];
-        localStorage.setItem('DOBEST_CURRENT_EMP', currentEmpId);
-      }
-      renderEmpDropdowns();
-      if (isInitialLoad || isOfflineFallback) {
-        isInitialLoad = false;
-        loadEmployeeData(currentEmpId);
-      }
-    }
+    onStatusChange: (status, text, lastSyncedAt) => updateSyncUI(status, text, lastSyncedAt)
   });
 
-  const started = syncService.init();
-  if (!started) {
-    activateOfflineFallback();
+  showAuthGate('loading');
+
+  const sdkReady = syncService.initSDK();
+  if (!sdkReady) {
+    showAuthGate('login');
+    showAuthError('Không tải được Firebase SDK. Vui lòng kiểm tra kết nối mạng và tải lại trang.');
     return;
   }
 
-  // Graceful offline fallback if Firebase does not respond within 4.5s
-  setTimeout(() => {
-    if (isInitialLoad && !dataReady) {
-      activateOfflineFallback();
+  syncService.watchAuthState(
+    (user) => handleAuthUserChange(user),
+    (err) => {
+      showAuthGate('login');
+      showAuthError(formatAuthError(err));
     }
-  }, 4500);
+  );
 }
 
 if (document.readyState === 'loading') {
