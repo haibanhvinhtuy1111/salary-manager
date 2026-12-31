@@ -1190,7 +1190,7 @@ function renderDailyCumulativeChart(timeline, hasData) {
         plugins: {
           legend: {
             position: 'bottom',
-            labels: { color: colors.text, boxWidth: 12, padding: 14, font: { family: 'Be Vietnam Pro', weight: '600' } }
+            labels: { color: colors.text, boxWidth: 12, padding: 14, font: { family: 'Inter, system-ui, -apple-system, sans-serif', weight: '600' } }
           },
           tooltip: {
             callbacks: {
@@ -1216,7 +1216,7 @@ function renderDailyCumulativeChart(timeline, hasData) {
               maxRotation: 0,
               autoSkip: true,
               maxTicksLimit: 16,
-              font: { family: 'Be Vietnam Pro', size: 11 }
+              font: { family: 'Inter, system-ui, -apple-system, sans-serif', size: 11 }
             }
           },
           yCum: {
@@ -1362,7 +1362,7 @@ function renderHistoryTrendChart() {
         plugins: {
           legend: {
             position: 'bottom',
-            labels: { color: colors.text, boxWidth: 12, padding: 14, font: { family: 'Be Vietnam Pro', weight: '600' } }
+            labels: { color: colors.text, boxWidth: 12, padding: 14, font: { family: 'Inter, system-ui, -apple-system, sans-serif', weight: '600' } }
           },
           tooltip: {
             callbacks: {
@@ -1373,7 +1373,7 @@ function renderHistoryTrendChart() {
         scales: {
           x: {
             grid: { display: false },
-            ticks: { color: colors.text, font: { family: 'Be Vietnam Pro', weight: '600' } }
+            ticks: { color: colors.text, font: { family: 'Inter, system-ui, -apple-system, sans-serif', weight: '600' } }
           },
           y: {
             beginAtZero: true,
