@@ -788,6 +788,22 @@
     filter: brightness(0.96);
   }
 
+  .btn:disabled {
+    opacity: 0.48;
+    cursor: not-allowed;
+    pointer-events: none;
+  }
+
+  .btn-danger {
+    background: var(--rose-600);
+    color: #fff;
+    box-shadow: 0 2px 8px -2px hsla(347, 77%, 48%, 0.42);
+  }
+
+  .btn-danger:hover {
+    filter: brightness(0.92);
+  }
+
   .btn-danger-ghost {
     color: var(--rose-600);
     background: transparent;
@@ -3599,6 +3615,96 @@
     .allowance-input {
       width: 142px;
     }
+  }
+
+  #confirmModal.modal-backdrop {
+    z-index: 70;
+  }
+
+  .admin-panel-split .admin-list {
+    max-height: 28vh;
+  }
+
+  .admin-sub-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 12px;
+    margin-top: 2px;
+    border-top: 1px solid var(--border-subtle);
+  }
+
+  .admin-sub-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 13.5px;
+    font-weight: 800;
+    color: var(--text-primary);
+    line-height: 1.35;
+  }
+
+  .admin-sub-desc {
+    margin-top: 3px;
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--text-muted);
+  }
+
+  .admin-emp-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 13px;
+    border-radius: 13px;
+    background: var(--bg-surface-subtle);
+    border: 1px solid var(--border-subtle);
+  }
+
+  .admin-emp-row-meta {
+    min-width: 0;
+    flex: 1 1 180px;
+  }
+
+  .admin-emp-row-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--text-primary);
+  }
+
+  .admin-emp-code {
+    font-family: var(--font-mono);
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0, "calt" 0;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 1px 6px;
+    border-radius: 6px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-subtle);
+    color: var(--brand-600);
+  }
+
+  .admin-emp-row-sub {
+    margin-top: 2px;
+    font-size: 11.5px;
+    line-height: 1.35;
+    color: var(--text-muted);
+  }
+
+  .admin-emp-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
   }
 
   @keyframes spinRotate { to { transform: rotate(360deg); } }

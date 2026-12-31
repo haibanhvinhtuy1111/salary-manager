@@ -492,10 +492,16 @@
                       <p class="card-subtitle">Thông tin lương cơ bản &amp; giờ chuẩn tháng</p>
                     </div>
                   </div>
-                  <button type="button" id="btnAutoStdHours" class="btn btn-sm btn-soft-brand" title="Tính lại giờ công chuẩn theo số ngày không phải Chủ nhật của tháng đang chọn">
-                    <i data-lucide="sparkles"></i>
-                    <span>Chuẩn tháng (<span id="autoStdHint">208</span>h)</span>
-                  </button>
+                  <div class="flex-row flex-wrap">
+                    <button type="button" id="btnAutoStdHours" class="btn btn-sm btn-soft-brand" title="Tính lại giờ công chuẩn theo số ngày không phải Chủ nhật của tháng đang chọn">
+                      <i data-lucide="sparkles"></i>
+                      <span>Chuẩn tháng (<span id="autoStdHint">208</span>h)</span>
+                    </button>
+                    <button type="button" id="btnDeleteCurrentEmp" class="btn btn-sm btn-danger-ghost hidden" title="Xóa vĩnh viễn hồ sơ nhân sự đang chọn (chỉ Admin)">
+                      <i data-lucide="trash-2"></i>
+                      <span>Xóa hồ sơ</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div class="field-grid-4">
@@ -1117,7 +1123,11 @@
           <i data-lucide="x"></i>
         </button>
       </div>
-      <p id="confirmMessage" class="text-xs" style="font-size:13.5px;color:var(--text-secondary);line-height:1.55;"></p>
+      <p id="confirmMessage" class="text-xs" style="font-size:13.5px;color:var(--text-secondary);line-height:1.55;white-space:pre-line;"></p>
+      <div id="confirmTypedWrap" class="field mt-3 hidden">
+        <label class="field-label" id="confirmTypedLabel" for="confirmTypedInput"></label>
+        <input type="text" id="confirmTypedInput" class="input" autocomplete="off" spellcheck="false" />
+      </div>
       <div class="modal-footer">
         <span></span>
         <div class="modal-footer-right">
@@ -1167,12 +1177,23 @@
         <div id="pendingRequestsList" class="admin-list"></div>
       </div>
 
-      <!-- Panel 2: Approved Members -->
-      <div id="adminPanelMembers" class="admin-panel hidden">
+      <!-- Panel 2: Approved Members & Employee Profiles -->
+      <div id="adminPanelMembers" class="admin-panel admin-panel-split hidden">
         <p class="admin-panel-hint">
-          Danh sách tài khoản đang được phép truy cập. Bạn có thể đổi Mã NV liên kết, cấp/gỡ quyền Admin hoặc thu hồi quyền ngay lập tức.
+          Danh sách tài khoản đang được phép truy cập. <strong>Thu hồi</strong> chỉ khóa đăng nhập và giữ nguyên dữ liệu lương; để xóa hẳn hồ sơ test hoặc nhân sự đã nghỉ, dùng mục <strong>Hồ sơ nhân sự</strong> bên dưới.
         </p>
         <div id="approvedMembersList" class="admin-list"></div>
+
+        <div class="admin-sub-header">
+          <div>
+            <h4 class="admin-sub-title">
+              <span>Hồ sơ nhân sự trên hệ thống</span>
+              <span id="adminEmpProfileCount" class="admin-tab-pill">0</span>
+            </h4>
+            <p class="admin-sub-desc">Xóa vĩnh viễn hồ sơ nhân sự cùng toàn bộ bảng lương và chấm công của mã đó trên Firebase.</p>
+          </div>
+        </div>
+        <div id="adminEmpProfilesList" class="admin-list"></div>
       </div>
 
       <!-- Panel 3: Admin Create Member / Co-Admin Account (Username/Email + Password) -->
