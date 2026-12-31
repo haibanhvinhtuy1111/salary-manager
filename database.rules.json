@@ -1,0 +1,100 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "admins": {
+      ".read": "auth != null && (root.child('admins').child(auth.uid).val() === true || (auth.token.email_verified === true && auth.token.email === 'thay_bang_email_admin@gmail.com'))",
+      ".write": "auth != null && (root.child('admins').child(auth.uid).val() === true || (auth.token.email_verified === true && auth.token.email === 'thay_bang_email_admin@gmail.com'))",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".validate": "newData.isBoolean()"
+      }
+    },
+    "accountLinks": {
+      ".read": "auth != null && (root.child('admins').child(auth.uid).val() === true || (auth.token.email_verified === true && auth.token.email === 'thay_bang_email_admin@gmail.com'))",
+      ".write": "auth != null && (root.child('admins').child(auth.uid).val() === true || (auth.token.email_verified === true && auth.token.email === 'thay_bang_email_admin@gmail.com'))",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['empId'])",
+        "empId": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
+        },
+        "email": {
+          ".validate": "newData.isString() && newData.val().length <= 160"
+        },
+        "displayName": {
+          ".validate": "newData.isString() && newData.val().length <= 120"
+        },
+        "approvedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "approvedBy": {
+          ".validate": "newData.isString() && newData.val().length <= 160"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "accessRequests": {
+      ".read": "auth != null && (root.child('admins').child(auth.uid).val() === true || (auth.token.email_verified === true && auth.token.email === 'thay_bang_email_admin@gmail.com'))",
+      ".write": "auth != null && (root.child('admins').child(auth.uid).val() === true || (auth.token.email_verified === true && auth.token.email === 'thay_bang_email_admin@gmail.com'))",
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['uid', 'email', 'requestedEmpId', 'requestedName', 'requestedAt'])",
+        "uid": {
+          ".validate": "newData.isString() && newData.val() === auth.uid"
+        },
+        "email": {
+          ".validate": "newData.isString() && auth.token.email != null && newData.val() === auth.token.email && newData.val().length <= 160"
+        },
+        "displayName": {
+          ".validate": "newData.isString() && newData.val().length <= 120"
+        },
+        "photoURL": {
+          ".validate": "newData.isString() && newData.val().length <= 500"
+        },
+        "requestedEmpId": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 40"
+        },
+        "requestedName": {
+          ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 120"
+        },
+        "requestedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "employees": {
+      ".read": "auth != null && (root.child('admins').child(auth.uid).val() === true || (auth.token.email_verified === true && auth.token.email === 'thay_bang_email_admin@gmail.com'))",
+      ".write": "auth != null && (root.child('admins').child(auth.uid).val() === true || (auth.token.email_verified === true && auth.token.email === 'thay_bang_email_admin@gmail.com'))",
+      "$empId": {
+        ".read": "auth != null && root.child('accountLinks').child(auth.uid).child('empId').val() === $empId",
+        ".write": "auth != null && root.child('accountLinks').child(auth.uid).child('empId').val() === $empId && newData.exists()",
+        ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 120"
+      }
+    },
+    "users": {
+      ".read": "auth != null && (root.child('admins').child(auth.uid).val() === true || (auth.token.email_verified === true && auth.token.email === 'thay_bang_email_admin@gmail.com'))",
+      ".write": "auth != null && (root.child('admins').child(auth.uid).val() === true || (auth.token.email_verified === true && auth.token.email === 'thay_bang_email_admin@gmail.com'))",
+      "$empId": {
+        ".read": "auth != null && root.child('accountLinks').child(auth.uid).child('empId').val() === $empId",
+        ".write": "auth != null && root.child('accountLinks').child(auth.uid).child('empId').val() === $empId && newData.exists()",
+        "salaryState": {
+          "currentMonth": {
+            ".validate": "newData.isString() && newData.val().matches(/^\\d{4}-\\d{2}$/)"
+          },
+          "monthsData": {
+            "$monthKey": {
+              ".validate": "$monthKey.matches(/^\\d{4}-\\d{2}$/) && newData.child('baseSalary').isNumber()"
+            }
+          }
+        }
+      }
+    }
+  }
+}
