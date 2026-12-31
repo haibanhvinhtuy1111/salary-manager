@@ -193,20 +193,83 @@ export function buildDatabaseRulesJson(adminEmail) {
   return JSON.stringify(rulesObj, null, 2);
 }
 
+export const INTERNAL_AUTH_DOMAIN = 'dobest.local';
+
+export function normalizeLoginIdentifier(rawInput) {
+  const cleaned = String(rawInput || '').trim().toLowerCase();
+  if (!cleaned) {
+    return { valid: false, error: 'Vui lòng nhập Email hoặc Tên đăng nhập.' };
+  }
+
+  if (cleaned.includes('@')) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleaned)) {
+      return { valid: false, error: 'Địa chỉ Email không hợp lệ.' };
+    }
+    const isInternal = cleaned.endsWith(`@${INTERNAL_AUTH_DOMAIN}`);
+    return {
+      valid: true,
+      email: cleaned,
+      isUsername: isInternal,
+      displayIdentifier: isInternal ? cleaned.slice(0, -(`@${INTERNAL_AUTH_DOMAIN}`.length)) : cleaned
+    };
+  }
+
+  if (!/^[a-z0-9._-]{3,32}$/.test(cleaned)) {
+    return {
+      valid: false,
+      error: 'Tên đăng nhập dài 3–32 ký tự, chỉ gồm chữ không dấu, số và ký tự . _ - (không có khoảng trắng).'
+    };
+  }
+
+  return {
+    valid: true,
+    email: `${cleaned}@${INTERNAL_AUTH_DOMAIN}`,
+    isUsername: true,
+    displayIdentifier: cleaned
+  };
+}
+
+export function formatAccountIdentifier(email) {
+  const s = String(email || '').trim();
+  const suffix = `@${INTERNAL_AUTH_DOMAIN}`;
+  if (s.toLowerCase().endsWith(suffix)) {
+    return `${s.slice(0, -suffix.length)} (TK nội bộ)`;
+  }
+  return s;
+}
+
 export function formatAuthError(err) {
   const code = err?.code || '';
   if (code === 'auth/operation-not-allowed' || code === 'auth/configuration-not-found') {
-    return 'Chưa bật Đăng nhập Google trên Firebase Console. Vào Authentication → Sign-in method → bật nhà cung cấp Google.';
+    return 'Chưa bật phương thức đăng nhập này trên Firebase Console. Vào Authentication → Sign-in method → bật cả "Email/Password" và "Google".';
   }
   if (code === 'auth/unauthorized-domain') {
     const host = window.location.hostname || 'tên miền hiện tại';
     return `Tên miền "${host}" chưa được cấp phép. Vào Firebase Console → Authentication → Settings → Authorized domains và thêm "${host}".`;
   }
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return 'Sai tài khoản hoặc mật khẩu. Vui lòng kiểm tra lại.';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'Tài khoản / Email này đã tồn tại. Hãy chuyển sang tab Đăng nhập hoặc chọn tên khác.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'Mật khẩu quá yếu — cần tối thiểu 6 ký tự.';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'Email hoặc tên đăng nhập không hợp lệ.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Bạn đã thử sai quá nhiều lần. Vui lòng đợi vài phút rồi thử lại.';
+  }
+  if (code === 'auth/requires-recent-login') {
+    return 'Vì lý do bảo mật, vui lòng đăng xuất và đăng nhập lại trước khi đổi mật khẩu.';
+  }
   if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
     return 'Bạn đã đóng cửa sổ đăng nhập Google. Bấm lại để tiếp tục.';
   }
   if (code === 'auth/popup-blocked') {
-    return 'Trình duyệt đã chặn cửa sổ đăng nhập. Vui lòng cho phép popup hoặc mở bằng Chrome/Safari.';
+    return 'Trình duyệt đã chặn cửa sổ đăng nhập. Vui lòng cho phép popup hoặc đăng nhập bằng Tài khoản & Mật khẩu.';
   }
   if (code === 'auth/network-request-failed') {
     return 'Không có kết nối mạng. Vui lòng kiểm tra Wi-Fi/4G và thử lại.';
@@ -214,7 +277,7 @@ export function formatAuthError(err) {
   if (code === 'auth/account-exists-with-different-credential') {
     return 'Email này đã được đăng ký với phương thức đăng nhập khác.';
   }
-  return err?.message || 'Đăng nhập Google thất bại. Vui lòng thử lại.';
+  return err?.message || 'Đăng nhập thất bại. Vui lòng thử lại.';
 }
 
 export function isPermissionDeniedError(err) {
@@ -299,6 +362,58 @@ export class FirebaseSyncService {
       }
       throw err;
     }
+  }
+
+  async signInWithPassword(rawIdentifier, password) {
+    if (!this.auth) throw new Error('Firebase Auth chưa khởi tạo');
+    const parsed = normalizeLoginIdentifier(rawIdentifier);
+    if (!parsed.valid) throw new Error(parsed.error);
+    if (!password) throw new Error('Vui lòng nhập mật khẩu.');
+    const result = await this.auth.signInWithEmailAndPassword(parsed.email, password);
+    return result.user;
+  }
+
+  async signUpWithPassword(rawIdentifier, password, displayName) {
+    if (!this.auth) throw new Error('Firebase Auth chưa khởi tạo');
+    const parsed = normalizeLoginIdentifier(rawIdentifier);
+    if (!parsed.valid) throw new Error(parsed.error);
+    if (!password || password.length < 6) {
+      throw new Error('Mật khẩu cần tối thiểu 6 ký tự.');
+    }
+    const result = await this.auth.createUserWithEmailAndPassword(parsed.email, password);
+    const cleanName = String(displayName || '').trim().slice(0, 120);
+    if (cleanName && result.user && typeof result.user.updateProfile === 'function') {
+      await result.user.updateProfile({ displayName: cleanName }).catch(() => {});
+    }
+    return result.user;
+  }
+
+  async sendPasswordReset(rawIdentifier) {
+    if (!this.auth) throw new Error('Firebase Auth chưa khởi tạo');
+    const parsed = normalizeLoginIdentifier(rawIdentifier);
+    if (!parsed.valid) throw new Error(parsed.error);
+    if (parsed.isUsername) {
+      throw new Error('Tài khoản nội bộ (không dùng Email thật) không thể nhận thư đặt lại mật khẩu. Vui lòng liên hệ Quản trị viên để cấp lại.');
+    }
+    await this.auth.sendPasswordResetEmail(parsed.email);
+    return parsed.email;
+  }
+
+  hasPasswordProvider() {
+    if (!this.currentUser || !Array.isArray(this.currentUser.providerData)) return false;
+    return this.currentUser.providerData.some((p) => p && p.providerId === 'password');
+  }
+
+  async changeOwnPassword(currentPassword, newPassword) {
+    if (!this.auth || !this.auth.currentUser) throw new Error('Bạn chưa đăng nhập');
+    if (!currentPassword) throw new Error('Vui lòng nhập mật khẩu hiện tại.');
+    if (!newPassword || newPassword.length < 6) {
+      throw new Error('Mật khẩu mới cần tối thiểu 6 ký tự.');
+    }
+    const user = this.auth.currentUser;
+    const cred = window.firebase.auth.EmailAuthProvider.credential(user.email, currentPassword);
+    await user.reauthenticateWithCredential(cred);
+    await user.updatePassword(newPassword);
   }
 
   async signOut() {
@@ -663,6 +778,73 @@ export class FirebaseSyncService {
     } else {
       await this.db.ref(`admins/${targetUid}`).remove();
     }
+  }
+
+  // Create a Firebase Auth Email/Password account for a member or co-admin using a
+  // temporary secondary Firebase App instance so the Admin's own session stays signed in.
+  async adminCreateMemberAccount({
+    identifier,
+    password,
+    empId,
+    fullName,
+    createEmployeeIfMissing,
+    grantAdmin
+  }) {
+    if (!this.db || !this.currentUser) throw new Error('Chưa kết nối Firebase');
+    const parsed = normalizeLoginIdentifier(identifier);
+    if (!parsed.valid) throw new Error(parsed.error);
+    if (!password || password.length < 6) {
+      throw new Error('Mật khẩu cần tối thiểu 6 ký tự.');
+    }
+    const cleanEmpId = String(empId || '').trim().toUpperCase().replace(/[.#$\/\[\]\s]/g, '').slice(0, 40);
+    if (!cleanEmpId) throw new Error('Mã Nhân Viên không hợp lệ.');
+    const cleanName = String(fullName || cleanEmpId).trim().slice(0, 120);
+
+    const secondaryName = `AdminCreator_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const secondaryApp = window.firebase.initializeApp(FIREBASE_CONFIG, secondaryName);
+    let newUid = null;
+    try {
+      const secAuth = secondaryApp.auth();
+      const cred = await secAuth.createUserWithEmailAndPassword(parsed.email, password);
+      newUid = cred.user.uid;
+      if (cleanName && typeof cred.user.updateProfile === 'function') {
+        await cred.user.updateProfile({ displayName: cleanName }).catch(() => {});
+      }
+      await secAuth.signOut().catch(() => {});
+    } finally {
+      await secondaryApp.delete().catch(() => {});
+    }
+
+    if (!newUid) {
+      throw new Error('Không lấy được UID sau khi tạo tài khoản.');
+    }
+
+    if (createEmployeeIfMissing) {
+      await this.db.ref(`employees/${cleanEmpId}`).set(cleanName);
+    }
+
+    const linkPayload = {
+      empId: cleanEmpId,
+      email: parsed.email.slice(0, 160),
+      displayName: cleanName,
+      approvedAt: Date.now(),
+      approvedBy: (this.currentUser.email || this.currentUser.uid).slice(0, 160)
+    };
+    await this.db.ref(`accountLinks/${newUid}`).set(linkPayload);
+
+    if (grantAdmin) {
+      await this.db.ref(`admins/${newUid}`).set(true);
+    }
+
+    return {
+      uid: newUid,
+      email: parsed.email,
+      displayIdentifier: parsed.displayIdentifier,
+      isUsername: parsed.isUsername,
+      empId: cleanEmpId,
+      fullName: cleanName,
+      grantAdmin: !!grantAdmin
+    };
   }
 
   // ---- Existing Cache & Salary Sync Operations (Preserved 100%) ----

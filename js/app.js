@@ -27,6 +27,8 @@ import {
 import {
   FirebaseSyncService,
   buildDatabaseRulesJson,
+  normalizeLoginIdentifier,
+  formatAccountIdentifier,
   formatAuthError,
   detectEmbeddedWebView
 } from './firebase-sync.js';
@@ -66,10 +68,13 @@ let authRole = 'signed_out'; // 'signed_out' | 'unapproved' | 'member' | 'admin'
 let dbPrivacyStatus = 'unknown'; // 'private' | 'public' | 'unknown'
 let linkedEmpId = null;
 let pendingAccessRequest = null;
+let pendingSignupProfile = null;
+let authFormMode = 'login'; // 'login' | 'register'
 let adminRequestsMap = {};
 let adminLinksMap = {};
 let adminUidsMap = {};
 let currentAdminTab = 'requests';
+let lastCreatedAccountSummary = '';
 let authGeneration = 0;
 let offlineFallbackTimer = null;
 
@@ -1624,6 +1629,7 @@ function resetWorkspaceState() {
   closeAddEmployeeModal();
   closeConfirm();
   closeAdminModal();
+  closeChangePasswordModal();
 }
 
 function showAuthGate(mode) {
@@ -1645,25 +1651,62 @@ function showAuthError(msg) {
     box.textContent = '';
     box.classList.add('hidden');
   } else {
+    showAuthInfo('');
     box.textContent = msg;
     box.classList.remove('hidden');
   }
 }
 
+function showAuthInfo(msg) {
+  const box = $('authInfoBox');
+  if (!box) return;
+  if (!msg) {
+    box.textContent = '';
+    box.classList.add('hidden');
+  } else {
+    box.textContent = msg;
+    box.classList.remove('hidden');
+  }
+}
+
+function setAuthFormMode(mode) {
+  authFormMode = mode === 'register' ? 'register' : 'login';
+  const isReg = authFormMode === 'register';
+
+  $('authModeLoginBtn').classList.toggle('is-active', !isReg);
+  $('authModeRegisterBtn').classList.toggle('is-active', isReg);
+  $('authFormHeading').textContent = isReg ? 'Đăng ký tài khoản mới' : 'Đăng nhập tài khoản';
+  $('authFormDesc').innerHTML = isReg
+    ? 'Tạo tài khoản bằng <strong>Email</strong> hoặc <strong>Tên đăng nhập (VD: Mã NV)</strong>. Sau khi đăng ký, bạn gửi yêu cầu để Quản trị viên duyệt.'
+    : 'Dùng <strong>Tài khoản &amp; Mật khẩu</strong> (nhân sự hoặc Admin) hoặc <strong>Google</strong> để vào bảng lương riêng tư.';
+  $('authDisplayNameField').classList.toggle('hidden', !isReg);
+  $('authConfirmPasswordField').classList.toggle('hidden', !isReg);
+  $('btnForgotPassword').classList.toggle('hidden', isReg);
+  $('btnPasswordSubmit').textContent = isReg ? 'Đăng ký tài khoản' : 'Đăng nhập';
+  $('authPasswordInput').setAttribute('autocomplete', isReg ? 'new-password' : 'current-password');
+  showAuthError('');
+  showAuthInfo('');
+}
+
 function applyRoleUI() {
   const isAdmin = authRole === 'admin';
+  const canChangePwd = !!(syncService && syncService.hasPasswordProvider());
 
   // Account card in desktop sidebar
   renderAvatar($('accountAvatarDesktop'), {
     photoURL: authUser?.photoURL,
-    displayName: authUser?.displayName,
+    displayName: authUser?.displayName || shortName(employeesList[currentEmpId]),
     email: authUser?.email
   });
   $('accountNameDesktop').textContent = authUser?.displayName || shortName(employeesList[currentEmpId]) || 'Tài khoản';
-  $('accountEmailDesktop').textContent = authUser?.email || '';
+  $('accountEmailDesktop').textContent = formatAccountIdentifier(authUser?.email || '');
   const roleBadge = $('accountRoleBadgeDesktop');
   roleBadge.textContent = isAdmin ? 'Admin' : 'NV';
   roleBadge.classList.toggle('is-admin', isAdmin);
+
+  // Change password buttons (only for Email/Password accounts)
+  $('btnOpenChangePwdDesktop').classList.toggle('hidden', !canChangePwd);
+  $('btnOpenChangePwdMobile').classList.toggle('hidden', !canChangePwd);
 
   // Toggle admin vs member employee selectors
   $('adminEmpBoxDesktop').classList.toggle('hidden', !isAdmin);
@@ -1691,13 +1734,14 @@ function showMainWorkspace() {
 
 function renderPendingAccessScreen() {
   if (!authUser) return;
+  const fallbackName = pendingSignupProfile?.name || authUser.displayName || 'Tài khoản';
   renderAvatar($('pendingUserAvatar'), {
     photoURL: authUser.photoURL,
-    displayName: authUser.displayName,
+    displayName: fallbackName,
     email: authUser.email
   });
-  $('pendingUserName').textContent = authUser.displayName || 'Tài khoản Google';
-  $('pendingUserEmail').textContent = authUser.email || '';
+  $('pendingUserName').textContent = fallbackName;
+  $('pendingUserEmail').textContent = formatAccountIdentifier(authUser.email || '');
 
   const hasPending = !!(pendingAccessRequest && pendingAccessRequest.requestedEmpId);
   $('requestFormWrap').classList.toggle('hidden', hasPending);
@@ -1706,10 +1750,87 @@ function renderPendingAccessScreen() {
 
   if (hasPending) {
     $('waitingEmpIdLabel').textContent = pendingAccessRequest.requestedEmpId;
-    $('waitingEmpNameLabel').textContent = pendingAccessRequest.requestedName || authUser.displayName || '';
+    $('waitingEmpNameLabel').textContent = pendingAccessRequest.requestedName || fallbackName;
   } else {
-    $('reqEmpIdInput').value = '';
-    $('reqEmpNameInput').value = authUser.displayName || '';
+    $('reqEmpIdInput').value = pendingSignupProfile?.suggestedEmpId || '';
+    $('reqEmpNameInput').value = pendingSignupProfile?.name || authUser.displayName || '';
+  }
+}
+
+async function handlePasswordAuthSubmit(e) {
+  e.preventDefault();
+  showAuthError('');
+  showAuthInfo('');
+
+  const rawId = $('authIdentifierInput').value;
+  const password = $('authPasswordInput').value;
+  const parsed = normalizeLoginIdentifier(rawId);
+  if (!parsed.valid) {
+    showAuthError(parsed.error);
+    return;
+  }
+
+  const submitBtn = $('btnPasswordSubmit');
+  const isReg = authFormMode === 'register';
+
+  if (isReg) {
+    const displayName = $('authDisplayNameInput').value.trim();
+    const confirmPwd = $('authConfirmPasswordInput').value;
+    if (!displayName) {
+      showAuthError('Vui lòng nhập Họ và Tên của bạn.');
+      return;
+    }
+    if (!password || password.length < 6) {
+      showAuthError('Mật khẩu cần tối thiểu 6 ký tự.');
+      return;
+    }
+    if (password !== confirmPwd) {
+      showAuthError('Mật khẩu nhập lại không khớp.');
+      return;
+    }
+    pendingSignupProfile = {
+      name: displayName,
+      suggestedEmpId: parsed.isUsername ? parsed.displayIdentifier.toUpperCase() : ''
+    };
+  } else if (!password) {
+    showAuthError('Vui lòng nhập mật khẩu.');
+    return;
+  }
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = isReg ? 'Đang đăng ký...' : 'Đang đăng nhập...';
+  try {
+    if (isReg) {
+      await syncService.signUpWithPassword(rawId, password, pendingSignupProfile.name);
+      showToast('Đăng ký thành công! Hãy gửi Mã NV để Quản trị viên duyệt.', 'emerald');
+    } else {
+      await syncService.signInWithPassword(rawId, password);
+    }
+    $('authPasswordInput').value = '';
+    $('authConfirmPasswordInput').value = '';
+  } catch (err) {
+    pendingSignupProfile = null;
+    showAuthError(formatAuthError(err));
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = authFormMode === 'register' ? 'Đăng ký tài khoản' : 'Đăng nhập';
+  }
+}
+
+async function handleForgotPasswordClick() {
+  showAuthError('');
+  showAuthInfo('');
+  const rawId = $('authIdentifierInput').value;
+  if (!rawId.trim()) {
+    showAuthError('Nhập địa chỉ Email của bạn vào ô "Email hoặc Tên đăng nhập" trước rồi bấm Quên mật khẩu.');
+    $('authIdentifierInput').focus();
+    return;
+  }
+  try {
+    const sentEmail = await syncService.sendPasswordReset(rawId);
+    showAuthInfo(`Đã gửi liên kết đặt lại mật khẩu tới ${sentEmail}. Kiểm tra Hộp thư đến hoặc thư mục Spam!`);
+  } catch (err) {
+    showAuthError(formatAuthError(err));
   }
 }
 
@@ -1717,6 +1838,7 @@ async function handleGoogleSignInClick() {
   const btn = $('btnGoogleSignIn');
   const label = $('btnGoogleSignInLabel');
   showAuthError('');
+  showAuthInfo('');
   btn.disabled = true;
   label.textContent = 'Đang mở đăng nhập Google...';
   try {
@@ -1729,8 +1851,63 @@ async function handleGoogleSignInClick() {
   }
 }
 
+function openChangePasswordModal() {
+  if (!syncService || !syncService.hasPasswordProvider()) return;
+  $('oldPasswordInput').value = '';
+  $('newPasswordInput').value = '';
+  $('confirmNewPasswordInput').value = '';
+  $('changePwdError').classList.add('hidden');
+  $('changePasswordModal').classList.remove('hidden');
+  setTimeout(() => $('oldPasswordInput').focus(), 60);
+}
+
+function closeChangePasswordModal() {
+  $('changePasswordModal')?.classList.add('hidden');
+}
+
+async function handleChangePasswordSubmit(e) {
+  e.preventDefault();
+  const oldPwd = $('oldPasswordInput').value;
+  const newPwd = $('newPasswordInput').value;
+  const confirmPwd = $('confirmNewPasswordInput').value;
+  const errEl = $('changePwdError');
+  errEl.classList.add('hidden');
+
+  if (!oldPwd) {
+    errEl.textContent = 'Vui lòng nhập mật khẩu hiện tại.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+  if (!newPwd || newPwd.length < 6) {
+    errEl.textContent = 'Mật khẩu mới cần tối thiểu 6 ký tự.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+  if (newPwd !== confirmPwd) {
+    errEl.textContent = 'Mật khẩu mới nhập lại không khớp.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+
+  const btn = $('btnSaveNewPassword');
+  btn.disabled = true;
+  btn.textContent = 'Đang lưu...';
+  try {
+    await syncService.changeOwnPassword(oldPwd, newPwd);
+    closeChangePasswordModal();
+    showToast('Đã đổi mật khẩu thành công!', 'emerald');
+  } catch (err) {
+    errEl.textContent = formatAuthError(err);
+    errEl.classList.remove('hidden');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Lưu mật khẩu';
+  }
+}
+
 async function handleSignOutClick() {
   try {
+    pendingSignupProfile = null;
     await syncService.signOut();
     showToast('Đã đăng xuất an toàn', 'emerald');
   } catch {
@@ -1942,7 +2119,7 @@ function updateAdminBadgesUI() {
 
 function switchAdminTab(tabName) {
   currentAdminTab = tabName;
-  ['requests', 'members', 'security'].forEach((t) => {
+  ['requests', 'members', 'create', 'security'].forEach((t) => {
     const btn = $(`adminTabBtn${t.charAt(0).toUpperCase() + t.slice(1)}`);
     const panel = $(`adminPanel${t.charAt(0).toUpperCase() + t.slice(1)}`);
     if (btn) btn.classList.toggle('is-active', t === tabName);
@@ -1951,6 +2128,7 @@ function switchAdminTab(tabName) {
 
   if (tabName === 'requests') renderPendingRequestsList();
   else if (tabName === 'members') renderApprovedMembersList();
+  else if (tabName === 'create') renderAdminCreatePanel();
   else if (tabName === 'security') updateSecurityPanelUI();
 }
 
@@ -2001,6 +2179,7 @@ function renderPendingRequestsList() {
     const reqName = req.requestedName || req.displayName || '';
     const existsInDb = !!(reqId && employeesList[reqId]);
     const initial = ((reqName || req.email || 'U').trim()[0] || 'U').toUpperCase();
+    const displayId = formatAccountIdentifier(req.email || uid);
 
     let optionsHtml = '';
     if (reqId && !existsInDb) {
@@ -2020,7 +2199,7 @@ function renderPendingRequestsList() {
               <span>${escapeHtml(reqName)}</span>
               <span class="role-pill">Xin mã: ${escapeHtml(reqId)}</span>
             </div>
-            <div class="admin-item-sub">${escapeHtml(req.email || uid)}${req.requestedAt ? ' · ' + escapeHtml(formatShortTime(req.requestedAt)) : ''}</div>
+            <div class="admin-item-sub">${escapeHtml(displayId)}${req.requestedAt ? ' · ' + escapeHtml(formatShortTime(req.requestedAt)) : ''}</div>
           </div>
         </div>
         <div class="admin-item-controls">
@@ -2044,7 +2223,7 @@ function renderApprovedMembersList() {
   );
 
   if (entries.length === 0) {
-    container.innerHTML = `<div class="admin-empty">Chưa có thành viên nào khác được duyệt. Khi nhân sự đăng nhập Google và gửi yêu cầu, bạn duyệt tại tab <strong>Chờ duyệt</strong>.</div>`;
+    container.innerHTML = `<div class="admin-empty">Chưa có thành viên nào khác được duyệt. Bạn có thể duyệt ở tab <strong>Chờ duyệt</strong> hoặc tạo sẵn tài khoản ở tab <strong>+ Tạo TK</strong>.</div>`;
     return;
   }
 
@@ -2054,6 +2233,7 @@ function renderApprovedMembersList() {
     const isSelf = authUser && uid === authUser.uid;
     const isTargetAdmin = adminUidsMap[uid] === true;
     const initial = ((link.displayName || link.email || 'U').trim()[0] || 'U').toUpperCase();
+    const displayId = formatAccountIdentifier(link.email || uid);
 
     const optsHtml = empIds.map((id) => {
       const selected = id === link.empId ? 'selected' : '';
@@ -2069,11 +2249,11 @@ function renderApprovedMembersList() {
           <div class="account-avatar">${escapeHtml(initial)}</div>
           <div class="admin-item-info">
             <div class="admin-item-name">
-              <span>${escapeHtml(link.displayName || link.email || uid)}</span>
+              <span>${escapeHtml(link.displayName || displayId)}</span>
               ${isTargetAdmin ? '<span class="role-pill is-admin">Admin</span>' : '<span class="role-pill">NV</span>'}
               ${isSelf ? '<span class="text-xs text-muted">(Bạn)</span>' : ''}
             </div>
-            <div class="admin-item-sub">${escapeHtml(link.email || uid)}</div>
+            <div class="admin-item-sub">${escapeHtml(displayId)}</div>
           </div>
         </div>
         <div class="admin-item-controls">
@@ -2090,6 +2270,149 @@ function renderApprovedMembersList() {
       </div>
     `;
   }).join('');
+}
+
+function generateReadablePassword(len = 8) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  let out = '';
+  const buf = new Uint32Array(len);
+  if (window.crypto && typeof window.crypto.getRandomValues === 'function') {
+    window.crypto.getRandomValues(buf);
+    for (let i = 0; i < len; i++) out += chars[buf[i] % chars.length];
+  } else {
+    for (let i = 0; i < len; i++) out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
+
+function syncAdminCreateEmpFields() {
+  const sel = $('adminCreateEmpSelect');
+  if (!sel) return;
+  const isNew = sel.value === '__NEW__';
+  $('adminCreateNewEmpWrap').classList.toggle('hidden', !isNew);
+
+  if (!isNew && sel.value) {
+    const idInput = $('adminCreateIdentifier');
+    if (idInput && !idInput.value.trim()) {
+      idInput.value = sel.value.toLowerCase();
+    }
+  }
+}
+
+function renderAdminCreatePanel() {
+  const sel = $('adminCreateEmpSelect');
+  if (!sel) return;
+  const prevVal = sel.value;
+  const empIds = Object.keys(employeesList).sort();
+
+  let html = `<option value="__NEW__">+ Tạo hồ sơ nhân sự mới</option>`;
+  empIds.forEach((id) => {
+    html += `<option value="${escapeHtml(id)}">${escapeHtml(id)} - ${escapeHtml(shortName(employeesList[id]))}</option>`;
+  });
+  sel.innerHTML = html;
+
+  if (prevVal && (prevVal === '__NEW__' || employeesList[prevVal])) {
+    sel.value = prevVal;
+  } else if (empIds.length > 0) {
+    sel.value = empIds[0];
+  } else {
+    sel.value = '__NEW__';
+  }
+
+  $('adminCreateError').classList.add('hidden');
+  syncAdminCreateEmpFields();
+}
+
+async function handleAdminCreateAccountSubmit(e) {
+  e.preventDefault();
+  if (authRole !== 'admin') return;
+
+  const errEl = $('adminCreateError');
+  const okEl = $('adminCreateSuccess');
+  errEl.classList.add('hidden');
+  okEl.classList.add('hidden');
+
+  const selVal = $('adminCreateEmpSelect').value;
+  const isNewEmp = selVal === '__NEW__';
+  let empId = selVal;
+  let fullName = '';
+
+  if (isNewEmp) {
+    empId = $('adminCreateNewEmpId').value.trim().toUpperCase().replace(/[.#$\/\[\]\s]/g, '');
+    fullName = $('adminCreateNewEmpName').value.trim();
+    if (!empId) {
+      errEl.textContent = 'Vui lòng nhập Mã Nhân Viên mới hợp lệ.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    if (!fullName) {
+      errEl.textContent = 'Vui lòng nhập Họ và Tên cho nhân sự mới.';
+      errEl.classList.remove('hidden');
+      return;
+    }
+  } else {
+    fullName = employeesList[empId] || empId;
+  }
+
+  const rawIdentifier = $('adminCreateIdentifier').value.trim();
+  const password = $('adminCreatePassword').value;
+  const grantAdmin = $('adminCreateGrantAdmin').checked;
+
+  const parsed = normalizeLoginIdentifier(rawIdentifier);
+  if (!parsed.valid) {
+    errEl.textContent = parsed.error;
+    errEl.classList.remove('hidden');
+    return;
+  }
+  if (!password || password.length < 6) {
+    errEl.textContent = 'Mật khẩu cần tối thiểu 6 ký tự.';
+    errEl.classList.remove('hidden');
+    return;
+  }
+
+  const btn = $('btnAdminCreateSubmit');
+  btn.disabled = true;
+  btn.textContent = 'Đang tạo tài khoản...';
+  try {
+    const created = await syncService.adminCreateMemberAccount({
+      identifier: rawIdentifier,
+      password,
+      empId,
+      fullName,
+      createEmployeeIfMissing: isNewEmp && !employeesList[empId],
+      grantAdmin
+    });
+
+    const roleText = created.grantAdmin ? 'Quản trị viên (Admin)' : 'Nhân sự (chỉ xem hồ sơ cá nhân)';
+    const loginUrl = window.location.origin + window.location.pathname;
+    lastCreatedAccountSummary = [
+      `THÔNG TIN ĐĂNG NHẬP BẢNG LƯƠNG`,
+      `• Link truy cập: ${loginUrl}`,
+      `• Nhân sự: ${created.fullName} (${created.empId})`,
+      `• Tài khoản: ${created.displayIdentifier}`,
+      `• Mật khẩu: ${password}`,
+      `• Quyền: ${roleText}`,
+      `(Sau khi đăng nhập, bạn có thể bấm biểu tượng Chìa khóa để tự đổi mật khẩu riêng.)`
+    ].join('\n');
+
+    $('adminCreateSuccessText').innerHTML =
+      `<strong>✅ Đã tạo tài khoản thành công!</strong><br/>` +
+      `Tài khoản: <code>${escapeHtml(created.displayIdentifier)}</code> · Mật khẩu: <code>${escapeHtml(password)}</code> · Mã NV: <strong>${escapeHtml(created.empId)}</strong>${created.grantAdmin ? ' · <strong>Admin</strong>' : ''}`;
+    okEl.classList.remove('hidden');
+
+    $('adminCreateIdentifier').value = '';
+    $('adminCreatePassword').value = '';
+    $('adminCreateNewEmpId').value = '';
+    $('adminCreateNewEmpName').value = '';
+    $('adminCreateGrantAdmin').checked = false;
+    showToast(`Đã tạo tài khoản ${created.displayIdentifier} (${created.empId})`, 'emerald');
+  } catch (err) {
+    errEl.textContent = formatAuthError(err);
+    errEl.classList.remove('hidden');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Tạo tài khoản & Cấp quyền ngay';
+  }
 }
 
 function updateSecurityPanelUI() {
@@ -2112,9 +2435,12 @@ function updateSecurityPanelUI() {
     descEl.textContent = 'Bấm "Kiểm tra lại" khi có mạng để xác minh trạng thái khóa Private.';
   }
 
-  $('securityAdminEmail').textContent = authUser?.email || 'Chưa đăng nhập';
+  $('securityAdminEmail').textContent = formatAccountIdentifier(authUser?.email || '') || 'Chưa đăng nhập';
   $('securityAdminUid').textContent = authUser?.uid || '—';
-  $('rulesCodePreview').value = buildDatabaseRulesJson(authUser?.email);
+  const rulesEmail = (authUser?.email && !authUser.email.endsWith('@dobest.local'))
+    ? authUser.email
+    : 'thay_bang_email_admin@gmail.com';
+  $('rulesCodePreview').value = buildDatabaseRulesJson(rulesEmail);
 }
 
 async function handleRecheckPrivacy() {
@@ -2155,7 +2481,7 @@ async function handleApproveRequest(targetUid) {
       displayName: req.displayName || req.requestedName,
       createEmployeeIfMissing: isNew
     });
-    showToast(`Đã duyệt ${req.email || req.requestedName} → Mã ${empId}`, 'emerald');
+    showToast(`Đã duyệt ${formatAccountIdentifier(req.email) || req.requestedName} → Mã ${empId}`, 'emerald');
   } catch (err) {
     showToast(err?.message || 'Không thể duyệt yêu cầu. Kiểm tra Rules/mạng.', 'rose');
   }
@@ -2164,9 +2490,10 @@ async function handleApproveRequest(targetUid) {
 async function handleRejectRequest(targetUid) {
   const req = adminRequestsMap[targetUid];
   if (!req) return;
+  const label = formatAccountIdentifier(req.email) || req.requestedName;
   openConfirm({
     title: 'Từ chối yêu cầu truy cập?',
-    message: `Từ chối tài khoản ${req.email || req.requestedName} (xin mã ${req.requestedEmpId})?`,
+    message: `Từ chối tài khoản ${label} (xin mã ${req.requestedEmpId})?`,
     okText: 'Từ chối',
     onConfirm: async () => {
       try {
@@ -2182,14 +2509,15 @@ async function handleRejectRequest(targetUid) {
 async function handleRevokeMember(targetUid) {
   const link = adminLinksMap[targetUid];
   if (!link) return;
+  const label = formatAccountIdentifier(link.email) || link.displayName;
   openConfirm({
     title: 'Thu hồi quyền truy cập?',
-    message: `Tài khoản ${link.email || link.displayName} (Mã ${link.empId}) sẽ lập tức mất quyền xem/sửa dữ liệu. Dữ liệu lương của mã ${link.empId} vẫn được giữ nguyên.`,
+    message: `Tài khoản ${label} (Mã ${link.empId}) sẽ lập tức mất quyền xem/sửa dữ liệu. Dữ liệu lương của mã ${link.empId} vẫn được giữ nguyên.`,
     okText: 'Thu hồi ngay',
     onConfirm: async () => {
       try {
         await syncService.revokeMemberAccess(targetUid);
-        showToast(`Đã thu hồi quyền của ${link.email || link.empId}`, 'amber');
+        showToast(`Đã thu hồi quyền của ${label || link.empId}`, 'amber');
       } catch {
         showToast('Không thể thu hồi quyền', 'rose');
       }
@@ -2200,11 +2528,12 @@ async function handleRevokeMember(targetUid) {
 async function handleToggleMemberAdmin(targetUid) {
   const link = adminLinksMap[targetUid];
   const isCurrentlyAdmin = adminUidsMap[targetUid] === true;
+  const label = formatAccountIdentifier(link?.email) || targetUid;
   openConfirm({
     title: isCurrentlyAdmin ? 'Gỡ quyền Quản trị?' : 'Cấp quyền Quản trị (Admin)?',
     message: isCurrentlyAdmin
-      ? `${link?.email || targetUid} sẽ trở lại quyền nhân sự thường (chỉ xem được mã ${link?.empId}).`
-      : `${link?.email || targetUid} sẽ có toàn quyền xem/sửa tất cả nhân sự và duyệt thành viên mới.`,
+      ? `${label} sẽ trở lại quyền nhân sự thường (chỉ xem được mã ${link?.empId}).`
+      : `${label} sẽ có toàn quyền xem/sửa tất cả nhân sự và duyệt thành viên mới.`,
     okText: isCurrentlyAdmin ? 'Gỡ Admin' : 'Cấp Admin',
     onConfirm: async () => {
       try {
@@ -2221,11 +2550,33 @@ async function handleToggleMemberAdmin(targetUid) {
 // Event Delegation & UX Enhancements
 // ==========================================================================
 function bindEvents() {
-  // Auth Gate & Sign Out actions
+  // Auth Gate (Password Login/Register + Google + Sign Out)
+  $('authModeLoginBtn').addEventListener('click', () => setAuthFormMode('login'));
+  $('authModeRegisterBtn').addEventListener('click', () => setAuthFormMode('register'));
+  $('passwordAuthForm').addEventListener('submit', handlePasswordAuthSubmit);
+  $('btnForgotPassword').addEventListener('click', handleForgotPasswordClick);
+  $('btnToggleLoginPwd').addEventListener('click', () => {
+    const inp = $('authPasswordInput');
+    const isPwd = inp.type === 'password';
+    inp.type = isPwd ? 'text' : 'password';
+    $('btnToggleLoginPwd').textContent = isPwd ? '🙈' : '👁';
+  });
   $('btnGoogleSignIn').addEventListener('click', handleGoogleSignInClick);
   $('btnPendingSignOut').addEventListener('click', handleSignOutClick);
   $('btnSignOutDesktop').addEventListener('click', handleSignOutClick);
   $('btnSignOutMobile').addEventListener('click', handleSignOutClick);
+
+  // Change Password Modal
+  $('btnOpenChangePwdDesktop').addEventListener('click', openChangePasswordModal);
+  $('btnOpenChangePwdMobile').addEventListener('click', openChangePasswordModal);
+  $('btnCloseChangePwd').addEventListener('click', closeChangePasswordModal);
+  $('btnCancelChangePwd').addEventListener('click', closeChangePasswordModal);
+  $('changePasswordModal').addEventListener('click', (e) => {
+    if (e.target === $('changePasswordModal')) closeChangePasswordModal();
+  });
+  $('changePasswordForm').addEventListener('submit', handleChangePasswordSubmit);
+
+  // Access Request Form (Pending Screen)
   $('accessRequestForm').addEventListener('submit', handleAccessRequestSubmit);
   $('btnEditAccessRequest').addEventListener('click', () => {
     $('reqEmpIdInput').value = pendingAccessRequest?.requestedEmpId || '';
@@ -2281,6 +2632,23 @@ function bindEvents() {
       showToast('Không thể đổi mã liên kết', 'rose');
       renderApprovedMembersList();
     }
+  });
+  $('adminCreateEmpSelect').addEventListener('change', () => {
+    const sel = $('adminCreateEmpSelect');
+    const isNew = sel.value === '__NEW__';
+    $('adminCreateNewEmpWrap').classList.toggle('hidden', !isNew);
+    if (!isNew && sel.value) {
+      $('adminCreateIdentifier').value = sel.value.toLowerCase();
+    }
+  });
+  $('btnGenRandomPwd').addEventListener('click', () => {
+    $('adminCreatePassword').value = generateReadablePassword(8);
+  });
+  $('adminCreateAccountForm').addEventListener('submit', handleAdminCreateAccountSubmit);
+  $('btnCopyCreatedCreds').addEventListener('click', async () => {
+    if (!lastCreatedAccountSummary) return;
+    await copyTextToClipboard(lastCreatedAccountSummary);
+    showToast('Đã sao chép thông tin tài khoản — dán gửi Zalo ngay!', 'emerald');
   });
   $('btnCopyRulesJson').addEventListener('click', async () => {
     const text = $('rulesCodePreview').value;
@@ -2485,6 +2853,7 @@ function bindEvents() {
       closeAddEmployeeModal();
       closeConfirm();
       closeAdminModal();
+      closeChangePasswordModal();
     }
     if (e.altKey && !e.ctrlKey && !e.metaKey && (authRole === 'admin' || authRole === 'member')) {
       if (e.key === '1') { e.preventDefault(); switchTab('dashboard'); }

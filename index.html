@@ -65,16 +65,60 @@
         <div class="auth-loading-text">Đang kiểm tra tài khoản &amp; bảo mật...</div>
       </div>
 
-      <!-- State 2: Sign In with Google -->
+      <!-- State 2: Sign In / Register (Email/Username + Password OR Google) -->
       <div id="authStateLogin" class="auth-section hidden">
-        <h1 class="auth-heading">Đăng nhập để bảo vệ dữ liệu</h1>
-        <p class="auth-desc">
-          Hệ thống yêu cầu đăng nhập Google để bảo vệ bảng lương riêng tư. Mỗi nhân sự chỉ xem và chấm công được hồ sơ của chính mình.
-        </p>
+        <div class="auth-mode-tabs" role="tablist" aria-label="Chế độ tài khoản">
+          <button type="button" id="authModeLoginBtn" class="auth-mode-btn is-active" data-auth-mode="login">Đăng nhập</button>
+          <button type="button" id="authModeRegisterBtn" class="auth-mode-btn" data-auth-mode="register">Đăng ký mới</button>
+        </div>
+
+        <div>
+          <h1 id="authFormHeading" class="auth-heading">Đăng nhập tài khoản</h1>
+          <p id="authFormDesc" class="auth-desc" style="margin-top:4px;">
+            Dùng <strong>Tài khoản &amp; Mật khẩu</strong> (nhân sự hoặc Admin) hoặc <strong>Google</strong> để vào bảng lương riêng tư.
+          </p>
+        </div>
+
+        <form id="passwordAuthForm" novalidate class="auth-form" style="margin-top:0;">
+          <div class="field">
+            <label class="field-label" for="authIdentifierInput">Email hoặc Tên đăng nhập</label>
+            <input type="text" id="authIdentifierInput" class="input" placeholder="VD: ten@gmail.com hoặc LK0254" autocomplete="username" required />
+          </div>
+
+          <div id="authDisplayNameField" class="field hidden">
+            <label class="field-label" for="authDisplayNameInput">Họ và Tên</label>
+            <input type="text" id="authDisplayNameInput" class="input" placeholder="VD: Nguyễn Văn A" autocomplete="name" />
+          </div>
+
+          <div class="field">
+            <div class="auth-label-row">
+              <label class="field-label" for="authPasswordInput" style="margin:0;">Mật khẩu</label>
+              <button type="button" id="btnForgotPassword" class="auth-link-btn">Quên mật khẩu?</button>
+            </div>
+            <div class="password-input-wrap">
+              <input type="password" id="authPasswordInput" class="input" placeholder="Nhập mật khẩu (tối thiểu 6 ký tự)" autocomplete="current-password" required />
+              <button type="button" id="btnToggleLoginPwd" class="pwd-eye-btn" title="Hiện / Ẩn mật khẩu" aria-label="Hiện hoặc ẩn mật khẩu">👁</button>
+            </div>
+          </div>
+
+          <div id="authConfirmPasswordField" class="field hidden">
+            <label class="field-label" for="authConfirmPasswordInput">Nhập lại mật khẩu</label>
+            <input type="password" id="authConfirmPasswordInput" class="input" placeholder="Nhập lại mật khẩu..." autocomplete="new-password" />
+          </div>
+
+          <div id="authErrorBox" class="auth-alert is-error hidden" role="alert"></div>
+          <div id="authInfoBox" class="auth-alert is-success hidden" role="status"></div>
+
+          <button type="submit" id="btnPasswordSubmit" class="btn btn-primary" style="width:100%;height:44px;font-size:14px;">
+            Đăng nhập
+          </button>
+        </form>
+
+        <div class="auth-divider" aria-hidden="true"><span>hoặc tiếp tục với</span></div>
 
         <div id="webviewWarning" class="auth-alert is-warn hidden" role="status">
-          <strong>Đang mở trong ứng dụng Zalo / Facebook?</strong>
-          <span>Google không cho đăng nhập trong trình duyệt nhúng. Hãy bấm biểu tượng <code>⋯</code> và chọn <strong>Mở bằng Chrome / Safari</strong>.</span>
+          <strong>Đang mở trong Zalo / Facebook?</strong>
+          <span>Hãy đăng nhập bằng <strong>Tài khoản &amp; Mật khẩu</strong> ở trên, hoặc chọn <strong>Mở bằng Chrome / Safari</strong> nếu muốn dùng nút Google.</span>
         </div>
 
         <button type="button" id="btnGoogleSignIn" class="btn-google">
@@ -87,8 +131,6 @@
           <span id="btnGoogleSignInLabel">Đăng nhập bằng Google</span>
         </button>
 
-        <div id="authErrorBox" class="auth-alert is-error hidden" role="alert"></div>
-
         <div class="auth-trust-row">
           <span>🔒 Bảo vệ riêng tư từng hồ sơ</span>
           <span>📱 Đồng bộ PC &amp; Điện thoại</span>
@@ -100,7 +142,7 @@
         <div class="auth-user-pill">
           <div id="pendingUserAvatar" class="account-avatar" aria-hidden="true">U</div>
           <div class="auth-user-meta">
-            <div id="pendingUserName" class="auth-user-name">Tài khoản Google</div>
+            <div id="pendingUserName" class="auth-user-name">Tài khoản</div>
             <div id="pendingUserEmail" class="auth-user-email">email@gmail.com</div>
           </div>
           <button type="button" id="btnPendingSignOut" class="btn btn-sm btn-secondary">Đổi TK</button>
@@ -110,7 +152,7 @@
         <div id="requestFormWrap">
           <h2 class="auth-heading" style="font-size:18px;">Gửi yêu cầu cấp quyền</h2>
           <p class="auth-desc">
-            Tài khoản Google của bạn chưa được liên kết với hồ sơ nhân sự. Hãy nhập <strong>Mã Nhân Viên</strong> để Quản trị viên duyệt quyền truy cập riêng tư cho bạn.
+            Tài khoản của bạn chưa được liên kết với hồ sơ nhân sự. Hãy nhập <strong>Mã Nhân Viên</strong> để Quản trị viên duyệt quyền truy cập riêng tư cho bạn.
           </p>
 
           <form id="accessRequestForm" novalidate class="auth-form">
@@ -225,9 +267,14 @@
             </div>
             <div id="accountEmailDesktop" class="account-email">email@gmail.com</div>
           </div>
-          <button type="button" id="btnSignOutDesktop" class="btn btn-icon btn-secondary" style="width:30px;height:30px;" title="Đăng xuất" aria-label="Đăng xuất">
-            <i data-lucide="log-out"></i>
-          </button>
+          <div class="account-actions-inline">
+            <button type="button" id="btnOpenChangePwdDesktop" class="btn btn-icon btn-secondary hidden" style="width:28px;height:28px;" title="Đổi mật khẩu" aria-label="Đổi mật khẩu">
+              <i data-lucide="key-round"></i>
+            </button>
+            <button type="button" id="btnSignOutDesktop" class="btn btn-icon btn-secondary" style="width:28px;height:28px;" title="Đăng xuất" aria-label="Đăng xuất">
+              <i data-lucide="log-out"></i>
+            </button>
+          </div>
         </div>
 
         <div class="sync-card" id="syncCardDesktop" role="status" aria-live="polite">
@@ -287,6 +334,9 @@
           </div>
           <button type="button" id="btnThemeMobile" class="btn btn-icon btn-secondary" style="width:34px;height:34px;" aria-label="Đổi giao diện Sáng/Tối">
             <span id="themeIconMobile"><i data-lucide="moon"></i></span>
+          </button>
+          <button type="button" id="btnOpenChangePwdMobile" class="btn btn-icon btn-secondary hidden" style="width:34px;height:34px;" title="Đổi mật khẩu" aria-label="Đổi mật khẩu">
+            <i data-lucide="key-round"></i>
           </button>
           <button type="button" id="btnSignOutMobile" class="btn btn-icon btn-secondary" style="width:34px;height:34px;" title="Đăng xuất" aria-label="Đăng xuất">
             <i data-lucide="log-out"></i>
@@ -1092,7 +1142,7 @@
         </button>
       </div>
 
-      <div class="admin-tabs" role="tablist" aria-label="Mục quản trị">
+      <div class="admin-tabs admin-tabs-4" role="tablist" aria-label="Mục quản trị">
         <button type="button" class="admin-tab-btn is-active" data-admin-tab="requests" id="adminTabBtnRequests">
           <span>Chờ duyệt</span>
           <span id="adminTabReqCount" class="admin-tab-pill">0</span>
@@ -1101,15 +1151,18 @@
           <span>Đã duyệt</span>
           <span id="adminTabMemCount" class="admin-tab-pill">0</span>
         </button>
+        <button type="button" class="admin-tab-btn" data-admin-tab="create" id="adminTabBtnCreate">
+          <span>+ Tạo TK</span>
+        </button>
         <button type="button" class="admin-tab-btn" data-admin-tab="security" id="adminTabBtnSecurity">
-          <span>🔒 Khóa Rules</span>
+          <span>🔒 Rules</span>
         </button>
       </div>
 
       <!-- Panel 1: Pending Access Requests -->
       <div id="adminPanelRequests" class="admin-panel">
         <p class="admin-panel-hint">
-          Khi nhân sự mới đăng nhập Google và gửi yêu cầu, họ sẽ hiện ở đây. Chọn đúng <strong>Mã NV</strong> để họ chỉ xem/sửa được bảng lương của chính mình.
+          Khi nhân sự mới đăng nhập (Google hoặc Tài khoản/Mật khẩu) và gửi yêu cầu, họ sẽ hiện ở đây. Chọn đúng <strong>Mã NV</strong> để họ chỉ xem/sửa được bảng lương của chính mình.
         </p>
         <div id="pendingRequestsList" class="admin-list"></div>
       </div>
@@ -1117,12 +1170,69 @@
       <!-- Panel 2: Approved Members -->
       <div id="adminPanelMembers" class="admin-panel hidden">
         <p class="admin-panel-hint">
-          Danh sách tài khoản Google đang được phép truy cập. Bạn có thể đổi Mã NV liên kết, cấp quyền Quản trị hoặc thu hồi quyền ngay lập tức.
+          Danh sách tài khoản đang được phép truy cập. Bạn có thể đổi Mã NV liên kết, cấp/gỡ quyền Admin hoặc thu hồi quyền ngay lập tức.
         </p>
         <div id="approvedMembersList" class="admin-list"></div>
       </div>
 
-      <!-- Panel 3: Firebase Security Rules & Setup Checklist -->
+      <!-- Panel 3: Admin Create Member / Co-Admin Account (Username/Email + Password) -->
+      <div id="adminPanelCreate" class="admin-panel hidden">
+        <p class="admin-panel-hint">
+          Tạo trực tiếp <strong>Tài khoản &amp; Mật khẩu</strong> cho nhân sự (hoặc thêm tài khoản Admin phụ). Nhân sự dùng tài khoản này đăng nhập được ngay kể cả trong Zalo mà không cần chờ duyệt.
+        </p>
+
+        <form id="adminCreateAccountForm" novalidate class="admin-create-form">
+          <div class="field">
+            <label class="field-label" for="adminCreateEmpSelect">Gắn vào hồ sơ nhân sự</label>
+            <select id="adminCreateEmpSelect" class="admin-emp-select" style="width:100%;height:40px;"></select>
+          </div>
+
+          <div id="adminCreateNewEmpWrap" class="admin-create-grid hidden">
+            <div class="field">
+              <label class="field-label" for="adminCreateNewEmpId">Mã NV mới (VD: LK0254)</label>
+              <input type="text" id="adminCreateNewEmpId" class="input" placeholder="Nhập mã NV..." autocomplete="off" />
+            </div>
+            <div class="field">
+              <label class="field-label" for="adminCreateNewEmpName">Họ và Tên</label>
+              <input type="text" id="adminCreateNewEmpName" class="input" placeholder="VD: Nguyễn Văn A" autocomplete="off" />
+            </div>
+          </div>
+
+          <div class="admin-create-grid">
+            <div class="field">
+              <label class="field-label" for="adminCreateIdentifier">Tên đăng nhập hoặc Email</label>
+              <input type="text" id="adminCreateIdentifier" class="input" placeholder="VD: lk0254 hoặc a@gmail.com" autocomplete="off" required />
+            </div>
+            <div class="field">
+              <div class="auth-label-row">
+                <label class="field-label" for="adminCreatePassword" style="margin:0;">Mật khẩu ban đầu</label>
+                <button type="button" id="btnGenRandomPwd" class="auth-link-btn">Tạo ngẫu nhiên</button>
+              </div>
+              <input type="text" id="adminCreatePassword" class="input" placeholder="Tối thiểu 6 ký tự..." autocomplete="off" required />
+            </div>
+          </div>
+
+          <label class="admin-checkbox-row">
+            <input type="checkbox" id="adminCreateGrantAdmin" />
+            <span><strong>Cấp quyền Quản trị (Admin)</strong> — được xem/sửa tất cả nhân sự &amp; duyệt thành viên</span>
+          </label>
+
+          <div id="adminCreateError" class="auth-alert is-error hidden" role="alert"></div>
+
+          <div id="adminCreateSuccess" class="auth-alert is-success hidden" role="status">
+            <div id="adminCreateSuccessText"></div>
+            <div style="margin-top:6px;">
+              <button type="button" id="btnCopyCreatedCreds" class="btn btn-sm btn-emerald">Copy thông tin gửi nhân sự</button>
+            </div>
+          </div>
+
+          <button type="submit" id="btnAdminCreateSubmit" class="btn btn-primary" style="width:100%;height:42px;">
+            Tạo tài khoản &amp; Cấp quyền ngay
+          </button>
+        </form>
+      </div>
+
+      <!-- Panel 4: Firebase Security Rules & Setup Checklist -->
       <div id="adminPanelSecurity" class="admin-panel hidden">
         <div id="securityStatusBox" class="security-status-box is-unknown">
           <div class="security-status-meta">
@@ -1133,7 +1243,7 @@
         </div>
 
         <div class="admin-info-strip">
-          <div><span class="text-muted">Email Quản trị:</span> <strong id="securityAdminEmail">—</strong></div>
+          <div><span class="text-muted">Tài khoản Quản trị:</span> <strong id="securityAdminEmail">—</strong></div>
           <div><span class="text-muted">Firebase UID:</span> <code id="securityAdminUid">—</code></div>
         </div>
 
@@ -1144,12 +1254,51 @@
         <textarea id="rulesCodePreview" class="rules-textarea" readonly spellcheck="false" aria-label="Firebase Realtime Database Rules"></textarea>
 
         <ol class="security-steps">
-          <li>Vào <strong>Firebase Console</strong> → dự án <code>dobest-salary</code> → <strong>Authentication</strong> → <strong>Sign-in method</strong> → bật <strong>Google</strong>.</li>
+          <li>Vào <strong>Firebase Console</strong> → dự án <code>dobest-salary</code> → <strong>Authentication</strong> → <strong>Sign-in method</strong> → bật cả <strong>Email/Password</strong> và <strong>Google</strong>.</li>
           <li>Vào <strong>Authentication</strong> → <strong>Settings</strong> → <strong>Authorized domains</strong> → thêm tên miền Vercel của bạn (ví dụ <code>*.vercel.app</code> / domain riêng).</li>
           <li>Vào <strong>Realtime Database</strong> → tab <strong>Rules</strong> → xóa hết Rules cũ, dán đoạn JSON ở trên vào và bấm <strong>Publish</strong>.</li>
           <li>Quay lại đây bấm <strong>Kiểm tra lại</strong> — khi hiện <strong>🟢 Đã khóa Private</strong> là hoàn tất!</li>
         </ol>
       </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL 5: ĐỔI MẬT KHẨU ==================== -->
+  <div id="changePasswordModal" class="modal-backdrop hidden no-print" role="dialog" aria-modal="true" aria-labelledby="changePwdModalTitle">
+    <div class="modal-sheet modal-sheet-sm">
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="modal-header">
+        <div>
+          <h3 id="changePwdModalTitle" class="modal-title">Đổi Mật Khẩu</h3>
+          <p class="modal-sub">Cập nhật mật khẩu cho tài khoản đang đăng nhập</p>
+        </div>
+        <button type="button" id="btnCloseChangePwd" class="btn btn-icon btn-secondary" aria-label="Đóng">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+
+      <form id="changePasswordForm" novalidate class="auth-form" style="margin-top:0;">
+        <div class="field">
+          <label class="field-label" for="oldPasswordInput">Mật khẩu hiện tại</label>
+          <input type="password" id="oldPasswordInput" class="input" autocomplete="current-password" required />
+        </div>
+        <div class="field">
+          <label class="field-label" for="newPasswordInput">Mật khẩu mới (tối thiểu 6 ký tự)</label>
+          <input type="password" id="newPasswordInput" class="input" autocomplete="new-password" required />
+        </div>
+        <div class="field">
+          <label class="field-label" for="confirmNewPasswordInput">Nhập lại mật khẩu mới</label>
+          <input type="password" id="confirmNewPasswordInput" class="input" autocomplete="new-password" required />
+        </div>
+        <div id="changePwdError" class="auth-alert is-error hidden" role="alert"></div>
+        <div class="modal-footer">
+          <span></span>
+          <div class="modal-footer-right">
+            <button type="button" id="btnCancelChangePwd" class="btn btn-secondary">Hủy</button>
+            <button type="submit" id="btnSaveNewPassword" class="btn btn-primary">Lưu mật khẩu</button>
+          </div>
+        </div>
+      </form>
     </div>
   </div>
 
