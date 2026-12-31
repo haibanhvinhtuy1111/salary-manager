@@ -877,6 +877,50 @@ export class FirebaseSyncService {
     this.onStatusChange('success', 'Đã lưu mây', this.lastSyncedAt);
   }
 
+  // Cancel any pending debounced saves/retries for a deleted employee so no zombie write recreates it
+  cancelPendingWritesForEmp(empId) {
+    if (!empId) return;
+    for (const [key, entry] of this.pendingMonthSaves.entries()) {
+      if (entry.empId === empId) {
+        clearTimeout(entry.timer);
+        this.pendingMonthSaves.delete(key);
+      }
+    }
+    const pendingName = this.pendingEmpSaves.get(empId);
+    if (pendingName) {
+      clearTimeout(pendingName.timer);
+      this.pendingEmpSaves.delete(empId);
+    }
+    this.retryQueue = this.retryQueue.filter((item) => item.empId !== empId);
+  }
+
+  // Permanently delete an employee profile (employees/{empId} + users/{empId}) and unlink any attached accounts.
+  // Admin-only (enforced server-side by Firebase RTDB Rules).
+  async deleteEmployeeProfile(empId, linkedUidsToUnlink = []) {
+    if (!this.db) throw new Error('Chưa kết nối Firebase');
+    if (!empId) throw new Error('Mã nhân sự không hợp lệ');
+
+    this.cancelPendingWritesForEmp(empId);
+    this.onStatusChange('loading', `Đang xóa hồ sơ ${empId}...`);
+
+    await Promise.all([
+      this.db.ref(`employees/${empId}`).remove(),
+      this.db.ref(`users/${empId}`).remove(),
+      ...linkedUidsToUnlink.map((uid) => this.db.ref(`accountLinks/${uid}`).remove().catch(() => {}))
+    ]);
+
+    try {
+      if (this.currentUid) {
+        localStorage.removeItem(`${CACHE_PREFIX}${this.currentUid}_user_${empId}`);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+
+    this.lastSyncedAt = new Date();
+    this.onStatusChange('success', 'Đã lưu mây', this.lastSyncedAt);
+  }
+
   // Schedule debounced employee name update (targeted single key)
   scheduleEmployeeNameSave(empId, fullName, delayMs = 700) {
     if (!this.db || !empId) return;

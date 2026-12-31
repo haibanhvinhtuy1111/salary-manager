@@ -81,6 +81,7 @@ let offlineFallbackTimer = null;
 let selectedCalendarDay = null;
 let modalMarkedOff = false;
 let confirmCallback = null;
+let confirmRequiredText = '';
 
 let pieChartInstance = null;
 let dailyChartInstance = null;
@@ -139,17 +140,61 @@ function showToast(message, tone = 'emerald') {
   }, 2600);
 }
 
-function openConfirm({ title, message, okText = 'Tiếp tục', onConfirm }) {
+function syncConfirmOkState() {
+  const okBtn = $('btnConfirmOk');
+  if (!okBtn) return;
+  if (!confirmRequiredText) {
+    okBtn.disabled = false;
+    return;
+  }
+  const typed = ($('confirmTypedInput')?.value || '').trim().toUpperCase();
+  okBtn.disabled = typed !== confirmRequiredText.toUpperCase();
+}
+
+function openConfirm({ title, message, okText = 'Tiếp tục', danger = false, requireTypedText = '', onConfirm }) {
   $('confirmTitle').textContent = title;
   $('confirmMessage').textContent = message;
-  $('btnConfirmOk').textContent = okText;
+  const okBtn = $('btnConfirmOk');
+  okBtn.textContent = okText;
+  okBtn.classList.toggle('btn-danger', !!danger);
+  okBtn.classList.toggle('btn-primary', !danger);
   confirmCallback = onConfirm;
+  confirmRequiredText = String(requireTypedText || '').trim();
+
+  const typedWrap = $('confirmTypedWrap');
+  const typedLabel = $('confirmTypedLabel');
+  const typedInput = $('confirmTypedInput');
+  if (confirmRequiredText && typedWrap && typedLabel && typedInput) {
+    typedLabel.textContent = `Nhập chính xác mã "${confirmRequiredText}" để mở khóa nút xóa:`;
+    typedInput.value = '';
+    typedInput.placeholder = confirmRequiredText;
+    typedWrap.classList.remove('hidden');
+  } else if (typedWrap) {
+    typedWrap.classList.add('hidden');
+    if (typedInput) typedInput.value = '';
+  }
+
+  syncConfirmOkState();
   $('confirmModal').classList.remove('hidden');
+  if (confirmRequiredText && typedInput) {
+    setTimeout(() => typedInput.focus(), 60);
+  }
 }
 
 function closeConfirm() {
   $('confirmModal').classList.add('hidden');
   confirmCallback = null;
+  confirmRequiredText = '';
+  const typedWrap = $('confirmTypedWrap');
+  const typedInput = $('confirmTypedInput');
+  if (typedWrap) typedWrap.classList.add('hidden');
+  if (typedInput) typedInput.value = '';
+  const okBtn = $('btnConfirmOk');
+  if (okBtn) {
+    okBtn.disabled = false;
+    okBtn.classList.remove('btn-danger');
+    okBtn.classList.add('btn-primary');
+  }
 }
 
 function updateThemeUI() {
@@ -290,9 +335,17 @@ function updateMemberEmpBadges() {
   if ($('memberEmpTextMobile')) $('memberEmpTextMobile').textContent = label;
 }
 
+function updateDeleteEmpButtonVisibility() {
+  const btn = $('btnDeleteCurrentEmp');
+  if (!btn) return;
+  const canDelete = authRole === 'admin' && Object.keys(employeesList).length > 1 && !!employeesList[currentEmpId];
+  btn.classList.toggle('hidden', !canDelete);
+}
+
 function renderEmpDropdowns() {
   if (authRole === 'member') {
     updateMemberEmpBadges();
+    updateDeleteEmpButtonVisibility();
     return;
   }
   const optsHtml = Object.keys(employeesList).map(id => {
@@ -304,6 +357,7 @@ function renderEmpDropdowns() {
   $('empSelector').value = currentEmpId;
   $('empSelectorMobile').innerHTML = optsHtml;
   $('empSelectorMobile').value = currentEmpId;
+  updateDeleteEmpButtonVisibility();
 }
 
 function updateCurrentEmpOptionLabels() {
@@ -1724,6 +1778,7 @@ function applyRoleUI() {
   if (!isAdmin) {
     updateMemberEmpBadges();
   }
+  updateDeleteEmpButtonVisibility();
 }
 
 function showMainWorkspace() {
@@ -2002,18 +2057,25 @@ async function handleAuthUserChange(user) {
         onEmployeesChange: (list) => {
           if (myGen !== authGeneration) return;
           employeesList = list;
+          let currentRemoved = false;
           if (!employeesList[currentEmpId]) {
-            currentEmpId = (linkedEmpId && employeesList[linkedEmpId])
+            const nextId = (linkedEmpId && employeesList[linkedEmpId])
               ? linkedEmpId
               : Object.keys(employeesList)[0];
-            localStorage.setItem('DOBEST_CURRENT_EMP', currentEmpId);
+            if (nextId) {
+              currentEmpId = nextId;
+              localStorage.setItem('DOBEST_CURRENT_EMP', currentEmpId);
+              currentRemoved = true;
+            }
           }
           renderEmpDropdowns();
           if (!$('adminModal').classList.contains('hidden')) {
             renderPendingRequestsList();
             renderApprovedMembersList();
+            renderAdminEmpProfilesList();
+            renderAdminCreatePanel();
           }
-          if (isInitialLoad || isOfflineFallback) {
+          if (isInitialLoad || isOfflineFallback || currentRemoved) {
             isInitialLoad = false;
             loadEmployeeData(currentEmpId);
           }
@@ -2032,6 +2094,7 @@ async function handleAuthUserChange(user) {
           updateAdminBadgesUI();
           if (!$('adminModal').classList.contains('hidden')) {
             renderApprovedMembersList();
+            renderAdminEmpProfilesList();
           }
         },
         onAdminsChange: (map) => {
@@ -2127,7 +2190,10 @@ function switchAdminTab(tabName) {
   });
 
   if (tabName === 'requests') renderPendingRequestsList();
-  else if (tabName === 'members') renderApprovedMembersList();
+  else if (tabName === 'members') {
+    renderApprovedMembersList();
+    renderAdminEmpProfilesList();
+  }
   else if (tabName === 'create') renderAdminCreatePanel();
   else if (tabName === 'security') updateSecurityPanelUI();
 }
@@ -2266,6 +2332,63 @@ function renderApprovedMembersList() {
             </button>
             <button type="button" class="btn btn-sm btn-danger-ghost" data-revoke-uid="${escapeHtml(uid)}">Thu hồi</button>
           ` : ''}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderAdminEmpProfilesList() {
+  const container = $('adminEmpProfilesList');
+  const countEl = $('adminEmpProfileCount');
+  if (!container) return;
+
+  const empIds = Object.keys(employeesList || {}).sort();
+  if (countEl) countEl.textContent = String(empIds.length);
+
+  if (empIds.length === 0) {
+    container.innerHTML = `<div class="admin-empty">Chưa có hồ sơ nhân sự nào trên hệ thống.</div>`;
+    return;
+  }
+
+  const linkedCounts = {};
+  Object.values(adminLinksMap || {}).forEach((link) => {
+    if (link && link.empId) {
+      linkedCounts[link.empId] = (linkedCounts[link.empId] || 0) + 1;
+    }
+  });
+
+  const canDeleteAny = empIds.length > 1;
+
+  container.innerHTML = empIds.map((id) => {
+    const fullName = employeesList[id] || id;
+    const linkedNum = linkedCounts[id] || 0;
+    const isCurrent = id === currentEmpId;
+    const linkDesc = linkedNum > 0
+      ? `Đang liên kết ${linkedNum} tài khoản`
+      : 'Chưa liên kết tài khoản (hồ sơ độc lập / test)';
+    const deleteTitle = canDeleteAny
+      ? `Xóa vĩnh viễn hồ sơ ${id}`
+      : 'Không thể xóa hồ sơ nhân sự cuối cùng';
+
+    return `
+      <div class="admin-emp-row" data-emp-profile-id="${escapeHtml(id)}">
+        <div class="admin-emp-row-meta">
+          <div class="admin-emp-row-title">
+            <span class="admin-emp-code">${escapeHtml(id)}</span>
+            <span>${escapeHtml(fullName)}</span>
+            ${isCurrent ? '<span class="role-pill">Đang xem</span>' : ''}
+          </div>
+          <div class="admin-emp-row-sub">${escapeHtml(linkDesc)}</div>
+        </div>
+        <div class="admin-emp-row-actions">
+          <button
+            type="button"
+            class="btn btn-sm btn-danger-ghost"
+            data-delete-emp-id="${escapeHtml(id)}"
+            title="${escapeHtml(deleteTitle)}"
+            ${canDeleteAny ? '' : 'disabled'}
+          >Xóa hồ sơ</button>
         </div>
       </div>
     `;
@@ -2546,6 +2669,74 @@ async function handleToggleMemberAdmin(targetUid) {
   });
 }
 
+async function handleDeleteEmployeeProfile(empId) {
+  if (authRole !== 'admin') return;
+  if (!empId || !employeesList[empId]) return;
+
+  const allIds = Object.keys(employeesList);
+  if (allIds.length <= 1) {
+    showToast('Không thể xóa hồ sơ nhân sự cuối cùng trên hệ thống.', 'amber');
+    return;
+  }
+
+  const empName = employeesList[empId] || empId;
+  const linkedEntries = Object.entries(adminLinksMap || {}).filter(
+    ([, link]) => link && link.empId === empId
+  );
+  const linkedUids = linkedEntries.map(([uid]) => uid);
+  const includesSelf = !!(authUser && linkedUids.includes(authUser.uid));
+
+  const lines = [
+    `Bạn sắp xóa VĨNH VIỄN hồ sơ "${empId} - ${empName}" khỏi hệ thống.`,
+    'Toàn bộ bảng lương, lịch chấm công và phụ cấp của mã này trên Firebase sẽ bị xóa hoàn toàn và không thể khôi phục.'
+  ];
+  if (linkedUids.length > 0) {
+    lines.push(
+      `Đồng thời sẽ tự động gỡ liên kết của ${linkedUids.length} tài khoản đang gắn với mã này${includesSelf ? ' (quyền Admin của bạn vẫn được giữ nguyên)' : ''}.`
+    );
+  }
+
+  openConfirm({
+    title: 'Xóa vĩnh viễn hồ sơ nhân sự?',
+    message: lines.join('\n\n'),
+    okText: 'Xóa vĩnh viễn',
+    danger: true,
+    requireTypedText: empId,
+    onConfirm: async () => {
+      try {
+        const wasCurrent = currentEmpId === empId;
+        if (syncService && !isOfflineFallback) {
+          await syncService.deleteEmployeeProfile(empId, linkedUids);
+        }
+        delete employeesList[empId];
+        if (linkedEmpId === empId) {
+          linkedEmpId = null;
+        }
+        if (wasCurrent && currentEmpId === empId) {
+          const nextId = (linkedEmpId && employeesList[linkedEmpId])
+            ? linkedEmpId
+            : Object.keys(employeesList)[0];
+          if (nextId) {
+            currentEmpId = nextId;
+            localStorage.setItem('DOBEST_CURRENT_EMP', currentEmpId);
+            loadEmployeeData(currentEmpId);
+          }
+        }
+        renderEmpDropdowns();
+        if (!$('adminModal').classList.contains('hidden')) {
+          renderPendingRequestsList();
+          renderApprovedMembersList();
+          renderAdminEmpProfilesList();
+          renderAdminCreatePanel();
+        }
+        showToast(`Đã xóa vĩnh viễn hồ sơ ${empId} - ${shortName(empName)}`, 'emerald');
+      } catch (err) {
+        showToast(err?.message || 'Không thể xóa hồ sơ nhân sự. Kiểm tra kết nối mạng hoặc quyền Admin.', 'rose');
+      }
+    }
+  });
+}
+
 // ==========================================================================
 // Event Delegation & UX Enhancements
 // ==========================================================================
@@ -2617,6 +2808,11 @@ function bindEvents() {
 
     const toggleAdminBtn = e.target.closest('[data-toggle-admin-uid]');
     if (toggleAdminBtn) handleToggleMemberAdmin(toggleAdminBtn.dataset.toggleAdminUid);
+
+    const deleteEmpBtn = e.target.closest('[data-delete-emp-id]');
+    if (deleteEmpBtn && !deleteEmpBtn.disabled) {
+      handleDeleteEmployeeProfile(deleteEmpBtn.dataset.deleteEmpId);
+    }
   });
   $('approvedMembersList').addEventListener('change', async (e) => {
     const sel = e.target.closest('[data-member-emp-select]');
@@ -2701,12 +2897,15 @@ function bindEvents() {
     showToast(`Đã lưu ${formatMonthLabel(state.currentMonth)} lên Firebase`, 'emerald');
   });
 
-  // Auto standard hours button
+  // Auto standard hours button & Admin delete current profile button
   $('btnAutoStdHours').addEventListener('click', () => {
     const std = getStandardHoursForMonth(state.currentMonth);
     $('standardHours').value = std;
     recalculateAndRender(true);
     showToast(`Đã cập nhật giờ chuẩn tháng: ${std}h`, 'emerald');
+  });
+  $('btnDeleteCurrentEmp').addEventListener('click', () => {
+    handleDeleteEmployeeProfile(currentEmpId);
   });
 
   // Profile & Deduction live inputs
@@ -2810,7 +3009,15 @@ function bindEvents() {
   });
   $('btnCloseConfirm').addEventListener('click', closeConfirm);
   $('btnConfirmCancel').addEventListener('click', closeConfirm);
+  $('confirmTypedInput').addEventListener('input', syncConfirmOkState);
+  $('confirmTypedInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !$('btnConfirmOk').disabled) {
+      e.preventDefault();
+      $('btnConfirmOk').click();
+    }
+  });
   $('btnConfirmOk').addEventListener('click', () => {
+    if ($('btnConfirmOk').disabled) return;
     const fn = confirmCallback;
     closeConfirm();
     if (typeof fn === 'function') fn();
@@ -2849,9 +3056,12 @@ function bindEvents() {
   // Global keyboard shortcuts
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      if (!$('confirmModal').classList.contains('hidden')) {
+        closeConfirm();
+        return;
+      }
       closeDayModal();
       closeAddEmployeeModal();
-      closeConfirm();
       closeAdminModal();
       closeChangePasswordModal();
     }
